@@ -1,58 +1,163 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# CICS Laan
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+CICS Room and Equipment Reservation System. A CS 413 Advanced Software Engineering
+project, Batangas State University Alangilan, 1st Semester AY 2026-2027.
 
-## About Laravel
+Laravel 13 on MySQL 8, with Blade views. The project follows the
+Component-Based Software Engineering process: each reused component is
+qualified, adapted, composed, and verified, and its reuse type is recorded in
+the commit that adds it.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Requirements
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+| Tool | Version | Notes |
+|---|---|---|
+| PHP | 8.3 or newer, with `pdo_mysql` | The quickest Windows install is [php.new](https://php.new). Its build lacks the `intl` extension, which is fine for now. |
+| Composer | 2.x | Installed by php.new |
+| Node.js and npm | Node 22 LTS or newer | For building the CSS and JavaScript |
+| MySQL | 8.0 | MySQL Workbench is the easiest way to run the SQL below |
+| Git | any recent | |
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Check what you have:
 
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```powershell
+php --version
+composer --version
+node --version
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Setup
 
-## Contributing
+Run these in PowerShell, from the folder where you keep projects. Steps 1 to 8
+are done once per laptop.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+**1. Clone the repository and enter it.**
 
-## Code of Conduct
+```powershell
+git clone https://github.com/CambaRalphVincent/cics-reservation.git
+cd cics-reservation
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+**2. Install the PHP packages.** This creates the `vendor` folder. It takes a few minutes.
 
-## Security Vulnerabilities
+```powershell
+composer install
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+**3. Install the frontend packages and build the assets.**
 
-## License
+```powershell
+npm install
+npm run build
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+**4. Create your private settings file.** `.env` is ignored by Git and never
+committed. Each teammate has their own copy.
+
+```powershell
+Copy-Item .env.example .env
+php artisan key:generate
+```
+
+**5. Create the database and the app's MySQL account.** Open MySQL Workbench,
+connect as root, and run the lines below. Replace the placeholder with a
+password you invent, using letters, digits, `-`, `_`, or `.` only, and keep
+the single quotes.
+
+```sql
+CREATE DATABASE IF NOT EXISTS cics_reservation CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'cics_app'@'localhost' IDENTIFIED BY 'your-invented-password';
+GRANT ALL PRIVILEGES ON cics_reservation.* TO 'cics_app'@'localhost';
+```
+
+The app logs in as `cics_app`, which can only reach this one database.
+Never put the root password in the project.
+
+**6. Put your password in `.env`.** Open `.env` and set this line. No quotes
+are needed unless the password contains spaces.
+
+```ini
+DB_PASSWORD=your-invented-password
+```
+
+The other database lines are already correct in `.env.example`.
+
+**7. Create the tables.**
+
+```powershell
+php artisan migrate
+```
+
+Expected: a list of migrations, each ending in `DONE`.
+
+**8. Run the app.**
+
+```powershell
+php artisan serve
+```
+
+Open http://127.0.0.1:8000, register a test account with made-up details, and
+confirm the dashboard loads. Press Ctrl+C to stop.
+
+Use only synthetic data. The project stores no real personal data.
+
+**Shortcut.** After steps 1, 4, 5, and 6, this one command does steps 2, 3,
+and 7 together:
+
+```powershell
+composer run setup
+```
+
+## Day-to-day commands
+
+| Task | Command |
+|---|---|
+| Start server, queue worker, log viewer, and Vite together | `composer run dev` |
+| Start only the web server | `php artisan serve` |
+| Rebuild CSS and JS after changing views | `npm run build` |
+| Run all tests | `php artisan test` |
+| Run one test file | `php artisan test tests/Feature/Auth/AuthenticationTest.php` |
+| Apply new migrations after pulling | `php artisan migrate` |
+| Rebuild your local database from scratch | `php artisan migrate:fresh --seed` |
+| Format PHP code before committing | `vendor/bin/pint --dirty` |
+
+Tests use an in-memory SQLite database, so they never touch your MySQL data.
+
+## Team workflow
+
+**Commit identity.** GitHub blocks pushes that expose a private email. Before
+your first commit, set the no-reply address once per clone. Find your numeric
+ID and the exact address on GitHub under Settings, then Emails.
+
+```powershell
+git config user.email "YOUR-ID+YOUR-USERNAME@users.noreply.github.com"
+```
+
+**Branches.** `main` must always run. Work on a branch named after the
+feature, for example `feature/approval-routing`, and open a pull request into
+`main`. One coherent change per commit, with an imperative summary line. When a
+commit adds a reused component, name its reuse type in the message, for
+example `Add Spatie laravel-permission roles (Component Reuse)`.
+
+**Database changes.** Never change a table by hand in Workbench. Write a
+migration, and never edit a migration that a teammate may already have run.
+Shared starting data goes in seeders.
+
+**Rules.**
+
+- Never commit `.env`. If one is pushed by mistake, treat its password as leaked and change it.
+- Do not add or upgrade Composer or npm packages without agreeing as a team. Every dependency is a component decision.
+- Run `php artisan test` before opening a pull request.
+
+## Troubleshooting
+
+| Message | Cause | Fix |
+|---|---|---|
+| `Could not open input file: artisan` | You are not inside the `cics-reservation` folder | `cd cics-reservation` |
+| `Access denied for user 'cics_app'@'localhost'` | Password in `.env` differs from the one in `CREATE USER` | Fix `.env`, or run `ALTER USER 'cics_app'@'localhost' IDENTIFIED BY '...'` in Workbench |
+| `Failed to parse dotenv file. Encountered unexpected whitespace` | A `.env` value with a space is not quoted | Wrap the value in double quotes, for example `APP_NAME="CICS Laan"` |
+| `Connection refused` on port 3306 | MySQL is not running | Start the `MySQL80` service. Do not run XAMPP's MySQL at the same time. |
+| `The "intl" PHP extension is required` | php.new builds have no `intl`. Only affects `php artisan db:show` and number formatting for now. | Ignore until the team moves to the official PHP build |
+| `Unable to locate file in Vite manifest` | Assets not built | `npm run build` |
+| `GH007: Your push would publish a private email address` | Commit made with your real email | Set the no-reply address above, then `git commit --amend --reset-author --no-edit` |
+| Registration page shows no styling | Assets not built, or Vite dev server not running | `npm run build`, or use `composer run dev` |
