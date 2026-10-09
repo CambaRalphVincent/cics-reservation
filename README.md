@@ -176,7 +176,7 @@ php -l tests/TestCase.php
 php -l tests/Support/TestEnvironment.php
 php -l tests/Unit/TestEnvironmentTest.php
 php vendor/bin/pint --test tests/TestCase.php tests/Support/TestEnvironment.php tests/Unit/TestEnvironmentTest.php
-php vendor/bin/pest tests/Unit/TestEnvironmentTest.php --do-not-cache-result
+php vendor/bin/pest tests/Unit/TestEnvironmentTest.php --do-not-record-test-run-history
 ```
 
 The unit checks use synthetic configuration and mock applications. They do not
@@ -200,7 +200,13 @@ to that exact database; the PHP guard complements the MySQL grants.
 before `RefreshDatabase` runs. It rejects cached configuration, unexpected
 environment files, driver/profile mismatches, connection URLs, read/write
 overrides, disk-backed SQLite, unexpected MySQL targets/accounts/sockets, and
-missing or placeholder MySQL passwords. Inherited shell variables can cause a
+missing or placeholder MySQL passwords. Both PHPUnit profiles force
+`CACHE_STORE=array`. The guard also requires the effective default store and
+the named array store's driver to be `array`, and the permission cache store to
+be either `default` or `array`. Persistent, missing or unresolved permission
+cache settings are rejected before providers boot, including on SQLite.
+This prevents the permission migration's cache invalidation from reaching a
+shared file, database or network cache. Inherited shell variables can cause a
 safe refusal: review them instead of bypassing the check. After reviewing any
 configuration-cache error, `php artisan config:clear` removes the cache file;
 it is a separate manual step, not part of this setup.
@@ -424,8 +430,10 @@ foundations before D03 memberships.
 
 ## Permission component installation and preparation
 
-**Status on 9 October 2026: dependencies installed; configuration and migration
-prepared; database execution and runtime qualification pending.**
+**Status recorded on 9 October 2026: dependencies installed; permission schema,
+test-cache safeguards and regression suites verified in the disposable SQLite
+and MySQL test environments. User-role integration and application authorization
+remain pending.**
 
 The owner-selected `spatie/laravel-permission` version **8.3.0** is an application
 dependency. Composer also installed `spatie/laravel-package-tools` **1.93.3**.
@@ -464,11 +472,11 @@ review. Do not bypass platform or advisory checks to install a replacement.
   package sources; no Artisan command was run. Generated/vendor files were
   handled by Composer or the framework, not hand-edited.
 
-`App\Models\User` still has no `HasRoles` trait. No roles, grants, seed data,
-new routes, policy callbacks or administrative accounts were added. AD-06 and
+`App\Models\User` still has no `HasRoles` trait. The installation added no roles,
+grants, seed data, new routes, policy callbacks or administrative accounts. AD-06 and
 AD-07 remain pending. Installation alone does not implement CICS authorization.
 
-### Verification and deferred execution
+### Installation verification and remaining integration
 
 The dependency preview and installation both proposed exactly two additions.
 Composer ran with scripts and plugins disabled, using PHP ZIP extraction and
@@ -481,17 +489,18 @@ Passed: Composer platform requirements against the lockfile; the final
 `composer audit --locked --format=json` reported no known advisories and no
 abandoned packages; PHP syntax checks passed for both prepared PHP files;
 dependency preservation and source-copy checks passed. Strict Composer
-validation has the exact-version warning described above. No application tests,
-migrations, database queries or role assignments were run. The earlier baseline,
-D01 and D02 results predate this package addition and do not qualify it.
+validation has the exact-version warning described above. During that installation
+step, no application tests, migrations, database queries or role assignments were
+run. The earlier baseline, D01 and D02 results predate this package addition;
+the subsequent permission verification is recorded below.
 
-Before the next test run, force and verify array caching in both PHPUnit
-profiles and prepare focused package schema/configuration tests. The current
-profiles request array caching but do not force it. The package migration clears
-the configured permission cache during `up()`; using a database cache requires
-its tables to exist first. Existing D01/D02 fixtures remain scoped to their own
-migrations. A future full-suite run will discover the new permission migration,
-so it is a database-changing action and requires a confirmed disposable target.
+Array-cache enforcement and focused package schema/configuration tests have
+passed in the owner-supplied runs below. The package
+migration clears the configured permission cache during `up()`; using a database
+cache requires its tables to exist first. Existing D01/D02 fixtures remain
+scoped to their own migrations. A future full-suite run will discover the new
+permission migration, so it is a database-changing action and requires a
+confirmed disposable target.
 
 Later User integration needs grant/deny, guard mismatch, cache/revocation,
 registration-injection and authentication/profile regression tests. Enforce
@@ -503,11 +512,117 @@ ownership, resource scope and AD-02/03 checks must still execute. Do not add a
 blanket administrator bypass. D21/D23 must precede exposed administrative
 mutations, followed by D03 in the approved sequence.
 
+### Permission schema verification
+
+**Status recorded on 9 October 2026: verified within the tested configuration
+and storage scope.** Test preparation changed only the two test profiles, the
+existing safety guard and its unit tests, this README, and the new
+`tests/Feature/Database/PermissionMigrationTest.php`. The package configuration,
+upstream migration, dependencies, User model and earlier D01/D02 tests were
+preserved. The project owner subsequently supplied the results below; no tests
+were rerun for this documentation update.
+
+The guard's synthetic unit cases cover both database profiles, default and
+explicit array permission caching, rejection of persistent or missing settings,
+and an array store name incorrectly mapped to a persistent driver. They also
+check that both XML profiles force array caching and that errors do not expose
+the rejected cache-store value. These unit tests do not boot Laravel or open a
+database/cache connection.
+
+The focused migration fixture uses the existing standalone `DatabaseMigrations`
+pattern, outside transaction-wrapped tests. It prepares the original users,
+D01 identity and D02 affiliation migrations, then applies the permission
+migration as its own final batch. Laravel chooses rollback candidates before
+filtering by path: a separate final batch makes a one-step permission rollback
+target the intended migration even though D02 has a later filename.
+
+Verified coverage includes the five-table non-team schema, unique names within
+each guard, duplicate pivot rejection, polymorphic model distinctions, missing
+role/permission references, scoped deletion cascades, and rollback/reapply with
+existing identity and affiliation data. One MySQL-only case checks unsigned
+key types, text widths, the 255/256-character name boundary and inherited
+`utf8mb4_unicode_ci` name comparison; SQLite intentionally skips this case.
+The configuration case checks that Laravel and Spatie resolve the same array
+cache instance. Cache checks use only the array store:
+`up()` must clear the permission key while retaining an unrelated key. Upstream
+`down()` does not clear cache; that limitation is kept visible. Query Builder
+fixtures qualify storage behavior, not grant/deny decisions or real role
+assignments. Polymorphic model links have no users foreign key, and schema
+constraints do not enforce matching guards across a role-permission link.
+Those checks remain responsibilities of the later package/service integration.
+
+| Owner-supplied run | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| Synthetic test-environment unit tests | 52 | 0 | 84 | 0.42 s |
+| Focused permission SQLite | 7 | 1 | 169 | 1.49 s |
+| Focused permission MySQL | 8 | 0 | 203 | 9.11 s |
+| Full SQLite suite | 96 | 4 | 391 | 3.35 s |
+| Full MySQL suite | 100 | 0 | 459 | 21.98 s |
+
+The full-suite transcripts list the same 100 cases across 13 groups. SQLite's
+four intentional skips are the two D02 affiliation storage/collation cases,
+one permission storage/collation case and one D01 identity storage case; all
+four pass on MySQL. The unit run also reports a deprecated CLI-option warning:
+it used `--do-not-cache-result`. The commands below use the installed PHPUnit's
+replacement, `--do-not-record-test-run-history`; that revised command has not
+been rerun, and the original transcript remains unchanged.
+
+The [Permission Component Test Report v1.0](<../5 Testing & QA/laan-permission-test-report.docx>)
+and [evidence manifest](<../5 Testing & QA/evidence/permission-v1.0/evidence-manifest.json>)
+record the results, preserved attachment outputs, separately labeled focused
+chat records, and limitations. These are owner-supplied results, not independently
+rerun checks. The recording date is not an execution timestamp; the transcripts
+provide no execution timestamp, explicit process exit code or tested Git revision.
+Individual durations are observations, not performance comparisons.
+
+The existing self-service account-deletion success test still passes. `HasRoles`,
+AD-06 email lifecycle rules, AD-07 self-deletion denial, service authorization,
+resource scope, independent approval/custody and full business workflows remain
+pending. Passing these tests does not establish development deployment, UAT,
+production readiness or complete CICS business acceptance.
+
+If later changes warrant an authorized rerun, use this order from the application
+folder and review each result before continuing:
+
+```powershell
+# Synthetic safety checks; no application boot or database access:
+php vendor/bin/pest --configuration=phpunit.xml tests/Unit/TestEnvironmentTest.php --do-not-record-test-run-history
+
+# Rebuilds only the disposable SQLite in-memory database:
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/PermissionMigrationTest.php
+
+# Rebuilds the confirmed disposable cics_reservation_testing database:
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/PermissionMigrationTest.php
+```
+
+The feature tests run `migrate:fresh`, insert synthetic rows, delete fixture
+rows, and rollback/reapply the package schema. The MySQL run erases the existing
+contents of the test database even though its fixture uses selected migration
+paths. Confirm the dedicated target remains disposable; keep the existing test
+account's database restriction. A guard failure means review the configuration,
+not bypass it. Run sequentially; use a later reviewed rerun after a failure.
+Teardown rolls back the final permission batch; foundation tables and synthetic
+foundation rows may remain until the next fresh run. An empty test database is
+not a promised postcondition.
+Full-suite regression runs follow successful focused checks in a separate step.
+The reported full suites have already passed; this documentation update does not
+require rerunning them. No production/development database needs migration for
+this record.
+
+To withdraw the test preparation, review only the profile, guard, unit-test and
+README edits and the new permission test file. The package migration itself
+stays unchanged. File restoration after a test run cannot restore erased database
+contents; only disposable data should ever be used here. The next checkpoint is
+reviewing and manually committing the cache safeguards, tests and documentation,
+then continuing the shared identity and authorization foundations.
+
 ### CBSE evidence and recovery
 
-This is component installation and configuration evidence for CQ-03/C01:
-reuse of the package's standard schema, models and future public APIs. It is
-not yet a passed integration qualification or white-box source adaptation.
+This is component installation, configuration and tested schema evidence for
+CQ-03/C01: reuse of the package's standard schema with its storage contracts
+checked against both database profiles. Public role/permission APIs, User
+integration and CICS authorization rules still need qualification. This is
+not completed white-box source adaptation or complete CBSE qualification.
 Retain the resolved versions, original migration stub and configuration
 comparison when explaining the reuse to the professor.
 

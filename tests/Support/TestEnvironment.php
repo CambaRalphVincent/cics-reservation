@@ -26,6 +26,13 @@ final class TestEnvironment
             throw new RuntimeException('Test environment or database driver differs from the selected PHPUnit profile.');
         }
 
+        // The permission migration clears cache; validate its store before providers boot.
+        if ($config->get('cache.default') !== 'array'
+            || $config->get('cache.stores.array.driver') !== 'array'
+            || ! in_array($config->get('permission.cache.store'), ['default', 'array'], true)) {
+            throw new RuntimeException('Application tests require array caching for both Laravel and permissions.');
+        }
+
         $connection = $config->get("database.connections.{$name}", []);
 
         if (($connection['driver'] ?? null) !== $name

@@ -12,6 +12,11 @@ function testEnvironmentConfig(string $driver): Repository
 {
     return new Repository([
         'app' => ['env' => 'testing'],
+        'cache' => [
+            'default' => 'array',
+            'stores' => ['array' => ['driver' => 'array']],
+        ],
+        'permission' => ['cache' => ['store' => 'default']],
         'database' => [
             'default' => $driver,
             'connections' => [
@@ -70,6 +75,56 @@ test('rejects unsafe effective test settings without revealing values', function
 test('rejects an unknown profile driver', function () {
     expect(fn () => TestEnvironment::assertSafeConfiguration(testEnvironmentConfig('sqlite'), 'pgsql'))
         ->toThrow(RuntimeException::class);
+});
+
+test('allows the permission cache to use the default or explicit array store', function (string $driver, string $store) {
+    $config = testEnvironmentConfig($driver);
+    $config->set('permission.cache.store', $store);
+
+    expect(fn () => TestEnvironment::assertSafeConfiguration($config, $driver))
+        ->not->toThrow(RuntimeException::class);
+})->with(['sqlite', 'mysql'])->with(['default', 'array']);
+
+test('rejects persistent or unresolved cache settings without opening a cache store', function (string $driver, string $key, mixed $value) {
+    $config = testEnvironmentConfig($driver);
+    $config->set($key, $value);
+
+    expect(fn () => TestEnvironment::assertSafeConfiguration($config, $driver))
+        ->toThrow(RuntimeException::class, 'Application tests require array caching for both Laravel and permissions.');
+})->with(['sqlite', 'mysql'])->with([
+    'database default' => ['cache.default', 'database'],
+    'Redis default' => ['cache.default', 'redis'],
+    'file default' => ['cache.default', 'file'],
+    'missing default' => ['cache.default', null],
+    'array name mapped to a persistent driver' => ['cache.stores.array.driver', 'database'],
+    'missing array driver' => ['cache.stores.array.driver', null],
+    'database permission store' => ['permission.cache.store', 'database'],
+    'Redis permission store' => ['permission.cache.store', 'redis'],
+    'file permission store' => ['permission.cache.store', 'file'],
+    'undefined permission store' => ['permission.cache.store', 'undefined-test-store'],
+    'missing permission store' => ['permission.cache.store', null],
+]);
+
+test('both PHPUnit profiles force array caching over inherited environment settings', function (string $profile) {
+    $xml = simplexml_load_file(__DIR__.'/../../'.$profile);
+    $this->assertNotFalse($xml);
+    $settings = $xml->xpath('/phpunit/php/env[@name="CACHE_STORE"]');
+
+    $this->assertCount(1, $settings);
+    $this->assertSame('array', (string) $settings[0]['value']);
+    $this->assertSame('true', (string) $settings[0]['force']);
+})->with(['phpunit.xml', 'phpunit.mysql.xml']);
+
+test('cache configuration errors do not reveal store values', function () {
+    $config = testEnvironmentConfig('sqlite');
+    $config->set('permission.cache.store', 'synthetic-private-store-value');
+
+    try {
+        TestEnvironment::assertSafeConfiguration($config, 'sqlite');
+        $this->fail('An unsafe cache store was accepted.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->not->toContain('synthetic-private-store-value');
+    }
 });
 
 test('configuration errors do not reveal the password', function () {
