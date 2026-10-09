@@ -121,7 +121,406 @@ composer run setup
 | Rebuild your local database from scratch | `php artisan migrate:fresh --seed` |
 | Format PHP code before committing | `vendor/bin/pint --dirty` |
 
-Tests use an in-memory SQLite database, so they never touch your MySQL data.
+The default test profile uses an in-memory SQLite database. An explicit MySQL
+profile is also available for checking MySQL-specific behavior.
+
+## Separate test configuration
+
+Run the commands in this section from the application folder:
+`C:\src\component-based-software-engineering\cics-reservation` on this laptop.
+
+| File | Purpose |
+|---|---|
+| `phpunit.xml` | Default SQLite `:memory:` tests |
+| `phpunit.mysql.xml` | Opt-in tests using `127.0.0.1:3306`, database `cics_reservation_testing`, account `cics_laan_test` |
+| `.env.testing.example` | Shareable template with a password placeholder |
+| `.env.testing` | Ignored local test settings, test encryption key, and test password |
+| `tests/Support/TestEnvironment.php` | Rejects unsafe effective test settings without connecting to a database |
+
+On this laptop, `.env.testing` has been prepared with a fresh local test key and
+a password placeholder. On another checkout, copy `.env.testing.example` to
+`.env.testing` (only if the local file does not already exist), then generate a
+test key with `php artisan key:generate --env=testing`. That command changes the
+local test settings file. Never copy production credentials into test settings.
+
+In `.env.testing`, replace only `REPLACE_WITH_YOUR_LOCAL_TEST_PASSWORD` with the
+password already saved for the dedicated test account. Keep it private. Keep the
+surrounding single quotes if the password contains no single quote. Otherwise,
+use double quotes and escape backslashes as `\\`, double quotes as `\"`, and
+dollar signs as `\$`; a single quote stays literal inside double quotes. Do not
+put a password in either XML profile or in `.env.testing.example`. If dotenv
+reports a parsing error, do not share its full output: it may include the value.
+
+Keep `DB_CONNECTION=sqlite` and `DB_DATABASE=:memory:` in `.env.testing`.
+The MySQL XML profile supplies its own nonsecret target values when selected.
+The SQLite profile works while the MySQL password placeholder is still present.
+Application tests require `.env.testing`; they do not fall back to `.env`.
+
+Verify the local file is excluded before entering credentials. Run these Git
+commands yourself from the application folder:
+
+```powershell
+git check-ignore -v -- .env.testing
+git ls-files -- .env.testing
+```
+
+These are read-only. The first should identify the `/.env.testing` ignore rule;
+the second should print nothing. If the file is tracked, stop before entering a
+password and review its tracking separately. An ignore rule is not encryption
+and does not remove a file that Git already tracks.
+
+**Configuration-only verification (no database access):**
+
+```powershell
+php -l tests/TestCase.php
+php -l tests/Support/TestEnvironment.php
+php -l tests/Unit/TestEnvironmentTest.php
+php vendor/bin/pint --test tests/TestCase.php tests/Support/TestEnvironment.php tests/Unit/TestEnvironmentTest.php
+php vendor/bin/pest tests/Unit/TestEnvironmentTest.php --do-not-cache-result
+```
+
+The unit checks use synthetic configuration and mock applications. They do not
+boot Laravel, connect to MySQL or SQLite, or run migrations.
+
+**Database test commands for a later, explicitly approved step:**
+
+```powershell
+# Default SQLite profile:
+php vendor/bin/pest --configuration=phpunit.xml
+# Dedicated MySQL profile:
+php vendor/bin/pest --configuration=phpunit.mysql.xml
+```
+
+Do not run these full-suite commands during configuration setup. Feature tests
+use `RefreshDatabase`, which can rebuild the selected database. Only disposable
+test data belongs in `cics_reservation_testing`. Keep the test account restricted
+to that exact database; the PHP guard complements the MySQL grants.
+
+`Tests\TestCase::createApplication()` installs checks before providers boot and
+before `RefreshDatabase` runs. It rejects cached configuration, unexpected
+environment files, driver/profile mismatches, connection URLs, read/write
+overrides, disk-backed SQLite, unexpected MySQL targets/accounts/sockets, and
+missing or placeholder MySQL passwords. Inherited shell variables can cause a
+safe refusal: review them instead of bypassing the check. After reviewing any
+configuration-cache error, `php artisan config:clear` removes the cache file;
+it is a separate manual step, not part of this setup.
+
+This setup supports one local test database, sequential runs, and the existing
+default-connection tests. Parallel databases, explicit additional connections,
+and tests using cached configuration need a separate design review. Recheck the
+`createApplication()` override against Laravel's parent method after a framework
+upgrade. The guard is not a restriction on arbitrary Artisan commands or tests
+that deliberately change configuration later.
+
+To undo the test setup, restore only the reviewed test-profile, test-bootstrap,
+and README changes. Keep `.env.testing` ignored while it contains local values.
+No database deletion is needed to reverse these file changes.
+
+For manual review, run `git status --short`, `git diff --check`, and
+`git diff -- .gitignore phpunit.xml tests/TestCase.php README.md` from the same
+application folder. These read-only commands show changes and whitespace issues;
+an empty `git diff --check` result means no whitespace errors were found. Git's
+ordinary diff omits untracked new files, so also inspect `phpunit.mysql.xml`,
+`.env.testing.example`, `tests/Support/TestEnvironment.php`, and
+`tests/Unit/TestEnvironmentTest.php` in the editor. Keep the local `.env.testing`
+out of shared output and staging.
+
+## D01 user identity migration verification
+
+`database/migrations/2026_10_08_000000_add_identity_eligibility_fields_to_users_table.php`
+adds the first five CICS identity fields to the existing `users` table. The
+original authentication migration, existing columns and unique email remain
+unchanged. Creating this file does not apply it to a database.
+
+| Added field | Storage and default |
+|---|---|
+| `eligibility_state` | `VARCHAR(16)`, required, default `pending` |
+| `eligibility_confirmed_by` | Nullable unsigned BIGINT; references `users.id`, with restricted deletion |
+| `eligibility_confirmed_at` | Nullable `DATETIME(6)`; planned application convention: UTC |
+| `identity_revision` | Unsigned BIGINT, required, default `0` |
+| `email_revision` | Unsigned BIGINT, required, default `0` |
+
+An index on `(eligibility_state, id)` supports reviewing accounts by state and
+ID. Existing and new users receive pending eligibility; a verified email alone
+does not set it to confirmed. The confirmation foreign key preserves a
+referenced actor rather than deleting or clearing that relationship.
+
+This migration adds storage only. It does not implement eligibility approval,
+email-change handling, automatic revision increments, protected booking routes,
+or AD-07's ban on self-service deletion. The User model's fillable fields are
+unchanged. Later server-side services must restrict eligibility to `pending`,
+`confirmed` or `withdrawn`; require an authorized, independent confirmer and
+timestamp for confirmed state; clear both for other states; and control revision
+increments. These state/provenance rules are not yet database CHECK constraints.
+The foreign key proves actor existence, not administrator authority.
+
+The migration uses Laravel's existing schema builder for both profiles.
+SQLite does not enforce MySQL VARCHAR lengths or unsigned integers, and does
+not supply MySQL's `DATETIME(6)` semantics. MySQL storage checks therefore have
+their own case in `tests/Feature/Database/UserIdentityMigrationTest.php`.
+
+The seven D01 tests cover pending defaults regardless of verification,
+upgrade and rollback with existing authentication data, confirmation references
+and microseconds, missing actors, restricted actor deletion, index order, and
+MySQL types/negative revisions. The standalone PHPUnit class uses
+`DatabaseMigrations` rather than the Pest closure tests' `RefreshDatabase`
+transactions: MySQL DDL may commit implicitly. Its fixture runs only the original
+users migration and D01, so later domain migrations cannot change this fixture.
+It still inherits the guarded `Tests\TestCase` and both existing test profiles.
+
+**Status: verified in the SQLite and dedicated MySQL test environments.**
+The project owner supplied these full-suite results, recorded on 8 October 2026:
+
+| Recorded command | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| `php vendor/bin/pest --configuration=phpunit.xml` | 54 | 1 | 131 | 3.52 s |
+| `php vendor/bin/pest --configuration=phpunit.mysql.xml` | 55 | 0 | 142 | 8.99 s |
+
+All 48 baseline cases remain present, with seven D01 cases added. SQLite's one
+skip is the MySQL-only storage check; its `WARN` label is expected. MySQL passes
+all seven D01 cases. These runs verify the tested schema behavior and existing
+regressions; they do not establish deployment to the development database or
+completion of eligibility workflows. The existing account-deletion test still
+expects success, so AD-07 remains unimplemented.
+
+The [D01 test report](<../5 Testing & QA/laan-d01-test-report.docx>) and its
+[evidence manifest](<../5 Testing & QA/evidence/d01-v1.0/evidence-manifest.json>)
+record scope, limitations and unchanged output copies. The original 48-test
+baseline report is retained. The transcripts contain no execution timestamp,
+explicit exit code or Git revision; the recording date is not an execution
+timestamp. Individual durations are not a database benchmark. No tests were
+rerun to prepare the documentation.
+
+If later changes warrant a separately authorized focused rerun, start with
+SQLite from `C:\src\component-based-software-engineering\cics-reservation`:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/UserIdentityMigrationTest.php
+```
+
+After reviewing that result, the focused dedicated MySQL command is:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/UserIdentityMigrationTest.php
+```
+
+**These are destructive database integration tests.** They run `migrate:fresh`
+and rollback operations. Use only SQLite `:memory:` or the confirmed disposable
+`cics_reservation_testing` database. Do not run them against data to retain.
+The MySQL-only case is intentionally skipped on SQLite. A future full-suite run
+also discovers the new migration and these tests; recheck the target before it.
+
+Rollback removes the five identity fields and the added constraints/index while
+retaining the original authentication columns. It discards any stored eligibility
+and revision values; migrating again restores defaults, not that history. Once
+that history matters, prefer a reviewed forward fix or verified backup/restore.
+MySQL DDL may partly apply before a failure; inspect the schema and migration
+ledger before retrying. Execution, rollback and any recovery remain separate
+authorized steps. Before application, the file changes alone can be withdrawn
+without changing database data.
+
+## D02 affiliations migration verification
+
+`database/migrations/2026_10_08_000100_create_affiliations_table.php` prepares
+the affiliation catalogue from Design v0.6. The migration creates one new table;
+the existing users table and D01 migration are preserved.
+
+| Field | Storage and purpose |
+|---|---|
+| `id` | Unsigned BIGINT primary key generated by the database |
+| `kind` | Required `VARCHAR(16)`; intended values are `organization` and `department` |
+| `name` | Required `VARCHAR(160)` display name |
+| `normalized_name` | Required `VARCHAR(160)` duplicate-checking key |
+| `adviser_or_head_name` | Required `VARCHAR(160)` signatory display name |
+| `active` | Required boolean column, default `false` |
+
+Inactive by default is a conservative implementation choice: a later authorized
+administrative action must deliberately activate the entry. The unique index
+on `(kind, normalized_name)` reserves a name even while its row is inactive.
+The same key may exist once in each kind. Deactivation updates the flag and
+retains the row and ID. This increment adds no timestamps, seed data, user
+links or user-facing affiliation administration. D03 will add memberships and
+their reference-retention foreign keys; D21 will supply business audit history.
+
+**Storage and service responsibilities:** this migration stores a supplied
+normalized name; it does not compute or verify one. Later services must trim
+display names, derive lowercase trimmed keys consistently, validate lengths
+and nonempty values, allow only the two kinds, require actual booleans, and
+authorize changes. Plain `VARCHAR` and boolean/tinyint columns do not enforce
+those value rules. There are no kind or boolean CHECK constraints in this
+increment. The design's controlled-kind checkpoint remains pending. Preserve
+the approved `VARCHAR(16)` design rather than silently changing it to native
+MySQL ENUM. Approval, activation, audit and reference retention are not complete
+application workflows yet; no administration endpoint is exposed here.
+
+The table inherits the existing MySQL `utf8mb4_unicode_ci` configuration. Its
+unique key treats case/accent equivalents and trailing spaces as equal.
+SQLite's default binary comparison differs, so it cannot establish these MySQL
+semantics. Shared tests use identical already-normalized keys, while dedicated
+MySQL tests qualify the inherited comparison and storage widths. A future
+change to name-comparison policy needs a reviewed collation/data migration.
+
+`tests/Feature/Database/AffiliationMigrationTest.php` covers eight cases:
+both kinds sharing a name with inactive defaults; duplicate-name rejection;
+deactivation with the name retained; required fields rejecting null; a failed
+conflicting rename preserving the record; D02 upgrade/rollback/reapply preserving
+D01 user data and its FK/index; MySQL types/collation/160-character boundaries;
+and MySQL case/accent/trailing-space collisions. Fixtures use fictional labels.
+The two MySQL-only cases are intentionally skipped on SQLite. As with D01, a
+standalone PHPUnit class uses `DatabaseMigrations` outside transaction-based
+test setup, with only the original users, D01 and D02 migrations in its fixture.
+Both existing profiles and the test-environment guard remain in use.
+
+**Status: verified within the tested storage scope.** The project owner supplied
+these results; no application tests were rerun to prepare the documentation:
+
+| Run | Passed | Skipped | Assertions | Duration |
+|---|---|---|---|---|
+| Focused D02 SQLite | 6 | 2 | 34 | 73.77 s |
+| Focused D02 MySQL | 8 | 0 | 57 | 6.55 s |
+| Full SQLite suite | 60 | 3 | 165 | 16.25 s |
+| Full MySQL suite | 63 | 0 | 199 | 13.72 s |
+
+Each full suite lists the same 63 cases across 12 test files, retaining all 48
+baseline and seven D01 cases. SQLite skips two D02 MySQL-specific cases and one
+D01 storage case; all three pass on MySQL. Durations are observations, not
+database performance comparisons. These results do not establish that the
+development database is migrated or that pending services and authorization
+are complete. AD-06 and AD-07 remain pending; the existing test permitting
+self-service account deletion still passes.
+
+The [D02 Affiliations Test Report v1.0](<../5 Testing & QA/laan-d02-test-report.docx>)
+and [evidence manifest](<../5 Testing & QA/evidence/d02-v1.0/evidence-manifest.json>)
+record scope, limitations and provenance. Two attachment transcripts are copied
+unchanged; focused SQLite is a separately labeled chat transcription. No
+execution timestamp, explicit process exit code or Git revision was supplied.
+Preparation-time source hashes identify inspected files, not an independently
+attested execution snapshot. The baseline and D01 records remain unchanged.
+
+When a later change warrants an authorized rerun, start with the focused
+SQLite command from
+`C:\src\component-based-software-engineering\cics-reservation`:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/AffiliationMigrationTest.php
+```
+
+After reviewing the SQLite result, the dedicated MySQL command is:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/AffiliationMigrationTest.php
+```
+
+These tests run `migrate:fresh` and rollback/reapply operations. Use only SQLite
+`:memory:` or the confirmed disposable `cics_reservation_testing` database.
+Full-suite runs also discover D02. Do not run tests against data to keep.
+Rollback drops `affiliations` and all its rows; recreation produces an empty
+table. Once D03 or other referencing tables exist, review reverse dependency
+order before rollback. Retained data needs a reviewed forward fix or verified
+backup/restore. No package installation or database execution was part of this
+documentation update. The permission-package review and preparation follow
+below. Design v0.6 places the package permission migration and D21/D23
+foundations before D03 memberships.
+
+## Permission component installation and preparation
+
+**Status on 9 October 2026: dependencies installed; configuration and migration
+prepared; database execution and runtime qualification pending.**
+
+The owner-selected `spatie/laravel-permission` version **8.3.0** is an application
+dependency. Composer also installed `spatie/laravel-package-tools` **1.93.3**.
+Both declare the MIT license. The lockfile retains all 133 pre-existing package
+records unchanged; no existing dependency was updated or removed. Permission
+8.3.0 resolves to source reference
+`60e8ed5b2fbf043c2264433fc2680c76b8b66aa6`, matching Design v0.6.
+
+The exact `8.3.0` requirement is intentional for this qualification milestone.
+`composer validate --strict` reports a valid manifest but exits 1 for its general
+warning against exact semantic-version constraints. Keep that warning visible;
+review the version constraint and security updates at the next dependency
+review. Do not bypass platform or advisory checks to install a replacement.
+
+### Prepared files and package boundaries
+
+- `config/permission.php` is copied from the installed package configuration.
+  Its only customization is an explicit `testing => false` setting and comment.
+  Teams, wildcard permissions and role/permission names in exception messages
+  remain disabled. Package models and the default permission cache store remain
+  unchanged. The future single `web` guard is a User/role integration rule, not
+  an invented setting in this configuration file.
+- `database/migrations/2026_10_08_000050_create_permission_tables.php` is a
+  byte-identical copy of the installed package migration stub. Its filename
+  places it after D01 and before D02 in a fresh migration sequence. The existing
+  migration names and contents were preserved. The sequence number is ordering
+  metadata, not a claim that this file ran on 8 October.
+- The migration defines the standard `permissions`, `roles`,
+  `model_has_permissions`, `model_has_roles` and `role_has_permissions` tables.
+  Keep their upstream keys and cascades. Polymorphic model links have no users
+  foreign key; later administrative services must resolve an allowed existing
+  User and validate their targets.
+- Laravel's package-discovery manifest was rebuilt through its
+  `PackageManifest::build()` API without loading dotenv or booting the
+  application/providers. The published files were prepared directly from the
+  package sources; no Artisan command was run. Generated/vendor files were
+  handled by Composer or the framework, not hand-edited.
+
+`App\Models\User` still has no `HasRoles` trait. No roles, grants, seed data,
+new routes, policy callbacks or administrative accounts were added. AD-06 and
+AD-07 remain pending. Installation alone does not implement CICS authorization.
+
+### Verification and deferred execution
+
+The dependency preview and installation both proposed exactly two additions.
+Composer ran with scripts and plugins disabled, using PHP ZIP extraction and
+per-process subprocess restrictions so no Git process could run. The root
+version used for this operation was temporary metadata, not a Git revision.
+The broad Composer setup/post-update scripts did not run; Laravel assets and
+Boost instructions were not regenerated.
+
+Passed: Composer platform requirements against the lockfile; the final
+`composer audit --locked --format=json` reported no known advisories and no
+abandoned packages; PHP syntax checks passed for both prepared PHP files;
+dependency preservation and source-copy checks passed. Strict Composer
+validation has the exact-version warning described above. No application tests,
+migrations, database queries or role assignments were run. The earlier baseline,
+D01 and D02 results predate this package addition and do not qualify it.
+
+Before the next test run, force and verify array caching in both PHPUnit
+profiles and prepare focused package schema/configuration tests. The current
+profiles request array caching but do not force it. The package migration clears
+the configured permission cache during `up()`; using a database cache requires
+its tables to exist first. Existing D01/D02 fixtures remain scoped to their own
+migrations. A future full-suite run will discover the new permission migration,
+so it is a database-changing action and requires a confirmed disposable target.
+
+Later User integration needs grant/deny, guard mismatch, cache/revocation,
+registration-injection and authentication/profile regression tests. Enforce
+AD-07 before assigning real administrative grants: upstream Eloquent deletion
+hooks detach grants before the user deletion, whereas D01 can reject deletion
+of a referenced confirmer. Denial must preserve both the account and grants.
+Keep contextual policy-action names distinct from package permission names;
+ownership, resource scope and AD-02/03 checks must still execute. Do not add a
+blanket administrator bypass. D21/D23 must precede exposed administrative
+mutations, followed by D03 in the approved sequence.
+
+### CBSE evidence and recovery
+
+This is component installation and configuration evidence for CQ-03/C01:
+reuse of the package's standard schema, models and future public APIs. It is
+not yet a passed integration qualification or white-box source adaptation.
+Retain the resolved versions, original migration stub and configuration
+comparison when explaining the reuse to the professor.
+
+Preparation snapshots and the verification record are retained in the
+workspace's `tmp/permission-preparation-20261009` folder. Before any database
+execution, recovery can restore the captured Composer manifest/lockfile pair,
+restore dependencies from that lockfile with controlled scripts, withdraw only
+these new configuration/migration files, and rebuild discovery. Preserve all
+unrelated work; recovery itself remains a reviewed action. After migration or
+grant creation, this file-only recovery is insufficient: package rollback drops
+all five tables and grant data, and its standard `down()` does not clear the
+permission cache. Review backup/restore, dependent tables and cache invalidation
+before any later rollback.
 
 ## Team workflow
 
