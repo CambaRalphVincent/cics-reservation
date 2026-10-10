@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Support\Str;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -9,7 +10,11 @@ test('profile page is displayed', function () {
         ->actingAs($user)
         ->get('/profile');
 
-    $response->assertOk();
+    $response
+        ->assertOk()
+        ->assertSeeText('Self-service account deletion is unavailable.')
+        ->assertDontSee('name="_method" value="delete"', false)
+        ->assertDontSee('confirm-user-deletion', false);
 });
 
 test('profile information can be updated', function () {
@@ -50,36 +55,75 @@ test('email verification status is unchanged when the email address is unchanged
     $this->assertNotNull($user->refresh()->email_verified_at);
 });
 
-test('user can delete their account', function () {
-    $user = User::factory()->create();
+test('self-service deletion is denied without changing the account or session', function (array $payload) {
+    $user = User::factory()->create([
+        'identity_revision' => 4,
+        'email_revision' => 2,
+    ]);
+    $before = $user->fresh()->getRawOriginal();
+    $token = Str::random(40);
 
     $response = $this
         ->actingAs($user)
+        ->withSession(['_token' => $token, 'ad07_marker' => 'preserved'])
+        ->delete('/profile', $payload);
+
+    $response
+        ->assertForbidden()
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('_token', $token)
+        ->assertSessionHas('ad07_marker', 'preserved');
+
+    $this->assertAuthenticatedAs($user);
+    $stored = $user->fresh();
+    $this->assertNotNull($stored);
+    $this->assertSame($before, $stored->getRawOriginal());
+})->with([
+    'correct password' => [['password' => 'password']],
+    'wrong password' => [['password' => 'wrong-password']],
+    'missing password' => [[]],
+]);
+
+test('a referenced confirmer cannot delete their account or lose the confirmation record', function () {
+    $confirmer = User::factory()->create();
+    $requester = User::factory()->create([
+        'eligibility_state' => 'confirmed',
+        'eligibility_confirmed_by' => $confirmer->id,
+        'eligibility_confirmed_at' => '2026-10-10 09:00:00.123456',
+        'identity_revision' => 3,
+        'email_revision' => 1,
+    ]);
+    $confirmerBefore = $confirmer->fresh()->getRawOriginal();
+    $requesterBefore = $requester->fresh()->getRawOriginal();
+
+    $response = $this
+        ->actingAs($confirmer)
         ->delete('/profile', [
             'password' => 'password',
         ]);
 
     $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/');
+        ->assertForbidden()
+        ->assertSessionHasNoErrors();
 
-    $this->assertGuest();
-    $this->assertNull($user->fresh());
+    $this->assertAuthenticatedAs($confirmer);
+    $storedConfirmer = $confirmer->fresh();
+    $storedRequester = $requester->fresh();
+    $this->assertNotNull($storedConfirmer);
+    $this->assertNotNull($storedRequester);
+    $this->assertSame($confirmerBefore, $storedConfirmer->getRawOriginal());
+    $this->assertSame($requesterBefore, $storedRequester->getRawOriginal());
 });
 
-test('correct password must be provided to delete account', function () {
+test('a guest cannot delete an account', function () {
     $user = User::factory()->create();
+    $before = $user->fresh()->getRawOriginal();
 
-    $response = $this
-        ->actingAs($user)
-        ->from('/profile')
-        ->delete('/profile', [
-            'password' => 'wrong-password',
-        ]);
+    $this->delete('/profile', ['password' => 'password'])
+        ->assertRedirect(route('login'));
 
-    $response
-        ->assertSessionHasErrorsIn('userDeletion', 'password')
-        ->assertRedirect('/profile');
-
-    $this->assertNotNull($user->fresh());
+    $this->assertGuest();
+    $stored = $user->fresh();
+    $this->assertNotNull($stored);
+    $this->assertSame($before, $stored->getRawOriginal());
 });

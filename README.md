@@ -8,6 +8,11 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
+Current increment: [AD-07 self-service deletion restriction](#ad-07-self-service-account-deletion)
+is implemented; focused and full regression suites passed in the owner-supplied
+SQLite and MySQL runs. Earlier test reports remain records of the behavior at
+their respective checkpoints.
+
 ## Requirements
 
 | Tool | Version | Notes |
@@ -286,8 +291,8 @@ All 48 baseline cases remain present, with seven D01 cases added. SQLite's one
 skip is the MySQL-only storage check; its `WARN` label is expected. MySQL passes
 all seven D01 cases. These runs verify the tested schema behavior and existing
 regressions; they do not establish deployment to the development database or
-completion of eligibility workflows. The existing account-deletion test still
-expects success, so AD-07 remains unimplemented.
+completion of eligibility workflows. At that checkpoint, the account-deletion
+test expected success and AD-07 was unimplemented; see the later AD-07 section.
 
 The [D01 test report](<../5 Testing & QA/laan-d01-test-report.docx>) and its
 [evidence manifest](<../5 Testing & QA/evidence/d01-v1.0/evidence-manifest.json>)
@@ -392,8 +397,8 @@ baseline and seven D01 cases. SQLite skips two D02 MySQL-specific cases and one
 D01 storage case; all three pass on MySQL. Durations are observations, not
 database performance comparisons. These results do not establish that the
 development database is migrated or that pending services and authorization
-are complete. AD-06 and AD-07 remain pending; the existing test permitting
-self-service account deletion still passes.
+are complete. At that checkpoint, AD-06 and AD-07 were pending and the existing
+test permitting self-service account deletion passed; see the later AD-07 section.
 
 The [D02 Affiliations Test Report v1.0](<../5 Testing & QA/laan-d02-test-report.docx>)
 and [evidence manifest](<../5 Testing & QA/evidence/d02-v1.0/evidence-manifest.json>)
@@ -473,8 +478,9 @@ review. Do not bypass platform or advisory checks to install a replacement.
   handled by Composer or the framework, not hand-edited.
 
 `App\Models\User` still has no `HasRoles` trait. The installation added no roles,
-grants, seed data, new routes, policy callbacks or administrative accounts. AD-06 and
-AD-07 remain pending. Installation alone does not implement CICS authorization.
+grants, seed data, new routes, policy callbacks or administrative accounts. At
+installation, AD-06 and AD-07 were pending. The later AD-07 section records the
+deletion restriction; installation alone does not implement CICS authorization.
 
 ### Installation verification and remaining integration
 
@@ -575,11 +581,13 @@ rerun checks. The recording date is not an execution timestamp; the transcripts
 provide no execution timestamp, explicit process exit code or tested Git revision.
 Individual durations are observations, not performance comparisons.
 
-The existing self-service account-deletion success test still passes. `HasRoles`,
-AD-06 email lifecycle rules, AD-07 self-deletion denial, service authorization,
-resource scope, independent approval/custody and full business workflows remain
-pending. Passing these tests does not establish development deployment, UAT,
-production readiness or complete CICS business acceptance.
+In those recorded runs, the self-service account-deletion success test still
+passed. `HasRoles`, AD-06 email lifecycle rules, AD-07 self-deletion denial,
+service authorization, resource scope, independent approval/custody and full
+business workflows were pending. The later AD-07 section records the new deletion
+restriction and its separate verification status. Passing the earlier tests does
+not establish development deployment, UAT, production readiness or complete CICS
+business acceptance.
 
 If later changes warrant an authorized rerun, use this order from the application
 folder and review each result before continuing:
@@ -636,6 +644,109 @@ grant creation, this file-only recovery is insufficient: package rollback drops
 all five tables and grant data, and its standard `down()` does not clear the
 permission cache. Review backup/restore, dependent tables and cache invalidation
 before any later rollback.
+
+## AD-07 self-service account deletion
+
+**Status recorded on 10 October 2026: implemented; focused and full regression
+suites passed in the owner-supplied SQLite and dedicated MySQL test runs.**
+PHP syntax checks and scoped Pint checks passed. The notice partial compiled
+and parsed in memory without application bootstrap or a database connection;
+interactive browser inspection remains pending. The supplied profile tests also
+verify the rendered HTML notice and absence of the old deletion controls.
+
+The accepted classroom-demonstration rule disables self-service deletion while
+account-closure and retention rules remain deferred. The prior permission report
+and its 100-case results describe the earlier source and are not verification of
+this change.
+
+The authenticated `DELETE /profile` route still calls
+`ProfileController::destroy()`. It now immediately returns HTTP 403 through
+Laravel's `abort()` helper, before password validation, logout, model deletion,
+or session invalidation. A valid password cannot override this restriction.
+The controller adds no database queries or writes. Existing authentication and
+CSRF middleware remain in place; the request is not authorized by hiding a button.
+
+The existing `profile/partials/delete-user-form.blade.php` partial now displays
+an account-retention notice, with no deletion form, button or modal. Its filename
+and the parent view's include are retained to keep the change small. Profile
+name/email editing and password updates keep their existing paths.
+
+`tests/Feature/ProfileTest.php` now contains eight expanded cases: the three
+existing profile/read-update cases, three denied-deletion password variants,
+one referenced-confirmer case, and one guest case. The checks cover the notice
+and absence of the old deletion controls; 403 with correct, wrong and missing
+passwords; unchanged stored account fields, authentication and session data;
+preserved confirmation references; and guest redirection to login. These checks
+passed in both supplied focused runs and both full suites. Framework feature
+tests bypass CSRF validation by default, so these tests do not independently
+qualify CSRF.
+
+| Owner-supplied run | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| Focused profile SQLite | 8 | 0 | 55 | 33.50 s |
+| Focused profile MySQL | 8 | 0 | 55 | 2.62 s |
+| Full SQLite suite | 99 | 4 | 425 | 10.50 s |
+| Full MySQL suite | 103 | 0 | 493 | 22.75 s |
+
+The full transcripts list the same 103 expanded cases in the same order across
+13 test-file groups. SQLite's four expected skips cover two affiliation cases,
+one permission case and one identity case with MySQL-specific storage behavior;
+all four pass on MySQL. There are no reported failures. Compared with the earlier
+100-case permission checkpoint, 98 case names are retained and two old deletion
+cases are replaced by five denial/preservation cases, giving 103 cases overall.
+Retained case names do not imply unchanged assertions: the profile-page test
+also gained notice/control checks. Focused runs are subsets of the full suites.
+
+Evidence was supplied in this project conversation as two inline focused results
+and two full-suite text attachments. No application tests, database commands or
+Git commands were rerun to record these results. The recording date is not an
+execution timestamp; the outputs provide no execution timestamp, explicit
+process exit code or tested Git revision. Durations are individual observations,
+not performance comparisons. The earlier reports and raw evidence remain unchanged.
+
+This is **white-box source adaptation** of Breeze-generated application code:
+the generic deletion handler and form are adapted to AD-07, while Laravel's
+routing, authentication, response handling and testing APIs are reused. No
+dependencies, migrations, User traits, roles or administrative workflows are
+added. Denial happens before Eloquent deletion callbacks, avoiding logout on a
+restricted-delete failure and future permission-detachment side effects.
+This endpoint restriction is not a global prohibition on programmatic deletion.
+Reservation/audit record preservation and assigned-role integration need their
+own tests when those workflows are implemented. AD-06 remains pending.
+
+For a later authorized rerun after code changes, use the commands below from
+`C:\src\component-based-software-engineering\cics-reservation`, reviewing each
+result before moving to the next. No rerun is needed for this documentation
+update. Start with SQLite:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/ProfileTest.php
+```
+
+Expected: eight passing profile cases, with no skipped cases. After reviewing
+that result, confirm the MySQL test target is still disposable before running:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/ProfileTest.php
+```
+
+Feature tests use `RefreshDatabase`; the MySQL command can erase all contents of
+`cics_reservation_testing` before creating synthetic fixtures. Keep the existing
+test guard and restricted `cics_laan_test` account. No development database
+migration is needed for AD-07. Do not use these commands on data to retain.
+
+After focused checks pass, run each full suite sequentially to cover the existing
+profile, password, authentication and database regressions:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml
+php vendor/bin/pest --configuration=phpunit.mysql.xml
+```
+
+Review this four-file change before committing: the controller, existing partial,
+profile tests and README. No database rollback is needed for the code change.
+Restoring the old controller would re-enable self-service deletion, so keep the
+server restriction until a later account-closure policy explicitly replaces it.
 
 ## Team workflow
 
