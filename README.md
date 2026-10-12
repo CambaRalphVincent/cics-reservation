@@ -8,10 +8,11 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D23 command-receipt storage](#d23-command-receipt-storage)
-is implemented; focused and full regression suites passed in the owner-supplied
-SQLite and MySQL runs. [D21 audit-history storage](#d21-audit-history-storage)
-remains the preceding verified schema checkpoint.
+Current increment: [D03 membership storage](#d03-membership-storage) is
+implemented; focused and full regression suites passed in the owner-supplied
+SQLite and MySQL runs. [D23 command-receipt storage](#d23-command-receipt-storage)
+is the preceding verified schema checkpoint.
+[D21 audit-history storage](#d21-audit-history-storage) records the earlier checkpoint.
 [AD-07 self-service deletion restriction](#ad-07-self-service-account-deletion)
 remains the latest account-behavior change. Earlier test reports describe
 the behavior at their respective checkpoints.
@@ -1041,6 +1042,166 @@ migration, transaction and testing APIs. The recorded manual runs provide
 storage qualification evidence for the selected database profiles. Complete
 command-service qualification also requires
 authorization, payload validation, replay and concurrency tests in a later increment.
+
+## D03 membership storage
+
+**Status recorded on 12 October 2026: migration and focused tests implemented;
+focused and full regression suites passed in the owner's SQLite and MySQL runs.**
+This verifies membership storage within the tested scope; it does not establish
+application to a development database or implementation of membership services.
+No migration, database test or application bootstrap was executed by the
+assistant for this increment. Previous D23 results and folder documentation
+remain records of the verified checkpoint through D23. The results below
+provide the new D03 evidence.
+
+`database/migrations/2026_10_12_000000_create_user_affiliations_table.php` adds
+the D03 table from design v0.6. It follows D01, permission tables, D02, D21 and
+D23 without changing their migrations or data. It creates no memberships.
+
+| Column | Storage and responsibility |
+|---|---|
+| `id` | Database-generated unsigned BIGINT primary key on MySQL; INTEGER primary key on SQLite |
+| `user_id` | Required FK to the member's `users.id` |
+| `affiliation_id` | Required FK to `affiliations.id` |
+| `confirmed_by` | Nullable FK to `users.id`; must be paired with `confirmed_at` |
+| `confirmed_at` | Nullable DATETIME(6) on MySQL; UTC is the application convention |
+| `withdrawn_at` | Nullable DATETIME(6) on MySQL; when both times exist, cannot precede confirmation |
+| `open_marker` | Stored generated value: `1` when `withdrawn_at` is NULL, otherwise NULL; callers omit it |
+
+There are no automatic `created_at`/`updated_at` columns. SQLite preserves the
+canonical timestamp strings used in the tests, including microseconds, but
+does not enforce MySQL's datetime types or unsigned ranges. All three FKs use
+`RESTRICT` on deletion and key updates, preserving references in both open and
+withdrawn rows. Parent records must exist. The pair CHECK requires confirmation
+actor/time to be either both absent or both present. The ordering CHECK allows
+withdrawal at the exact confirmation instant and withdrawal of an unconfirmed
+row; it does not validate user-supplied date formats or future workflow states.
+
+The unique `(user_id, affiliation_id, open_marker)` key rejects a second open
+row for the same pair, including an unconfirmed one. Both engines allow several
+NULLs in a unique key, so multiple withdrawn rows remain possible. A user may
+join several affiliations, and an affiliation may have several members.
+Withdrawal changes the generated marker to NULL; a later rejoin should insert
+a new row, retaining the former ID and provenance as history. Using only
+`withdrawn_at` in this unique key would allow duplicate open rows.
+
+The unique key also indexes membership lookup by user. Separate affiliation
+and confirmer indexes support parent-reference checks without redundant
+user-only indexing. Each write maintains these indexes; no workload benchmark
+or simultaneous-request test has been run. The database unique constraint is
+the final duplicate-open safeguard; later services must handle conflicts and
+lock the relevant current records within their transaction.
+
+The migration uses Laravel's migration lifecycle and connection APIs with one
+explicit CREATE TABLE definition. The installed Schema Builder has no CHECK
+constraint method, and SQLite requires these checks inside CREATE TABLE.
+Only the engine-specific types, index placement and InnoDB suffix vary.
+SQLite creates its two supporting indexes separately; an explicit transaction
+keeps its table and indexes together because Laravel's SQLite grammar does not
+automatically transact migrations. Unknown drivers are rejected before DDL. MySQL 8.0.16+
+enforces CHECK constraints; the selected local server is 8.0.41. SQLite 3.31+
+supports generated columns. RESTRICT does not rewrite child values, so it can
+coexist with the confirmation CHECK. See the
+[MySQL CHECK reference](https://dev.mysql.com/doc/refman/8.0/en/create-table-check-constraints.html),
+[MySQL FK/CHECK implementation](https://github.com/mysql/mysql-server/blob/mysql-8.0.41/sql/sql_table.cc),
+and [SQLite generated-column reference](https://www.sqlite.org/gencol.html).
+
+An open row alone never proves reservation eligibility. Future membership and
+submission services must enforce authorized independent confirmation, membership
+ownership, active affiliation, email verification and requester eligibility.
+They must validate input, preserve closed history, require a new row on rejoin,
+and commit identity revisions, membership changes, D21 audits and D23 receipts
+together where required. The schema does not prevent deleting or rewriting a
+membership directly, enforce no-self-confirmation, or expose an endpoint.
+Database parent protection is not a replacement for service authorization.
+
+`tests/Feature/Database/UserAffiliationMigrationTest.php` uses the established
+standalone `DatabaseMigrations` pattern. The earlier foundations are created
+first; D03 is applied in its own last batch. Focused cases cover open and
+withdrawn history, uniqueness on insert/update, generated-marker protection,
+required fields, parent references and retention, paired confirmation, date
+ordering, rollback/reapply preservation and atomic rollback of synthetic
+identity/audit/receipt writes on a duplicate membership. MySQL-specific checks
+cover storage types and unsigned limits. These are storage checks; their passing
+results do not establish completed services, authorization or concurrency.
+
+**Assistant static verification on 12 October 2026: passed.** Both PHP syntax
+checks and the explicit-file Pint check below passed. Source review found no
+material issues. These results do not verify SQL execution or database behavior.
+
+```powershell
+php -l database/migrations/2026_10_12_000000_create_user_affiliations_table.php
+php -l tests/Feature/Database/UserAffiliationMigrationTest.php
+php vendor/bin/pint --test database/migrations/2026_10_12_000000_create_user_affiliations_table.php tests/Feature/Database/UserAffiliationMigrationTest.php
+```
+
+**Owner-supplied verification results recorded on 12 October 2026:**
+
+| Run | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| Focused D03 / SQLite | 13 | 1 | 185 | 24.77 s |
+| Focused D03 / MySQL | 14 | 0 | 211 | 16.88 s |
+| Full suite / SQLite | 128 | 9 | 780 | 19.37 s |
+| Full suite / MySQL | 137 | 0 | 942 | 59.10 s |
+
+No failures were reported. SQLite's nine skips are intentional MySQL-only
+cases: two affiliation, two audit-event, two command-receipt, one permission,
+one user-affiliation and one identity check. The full suites include
+authentication, profile, test-environment guards and earlier foundations.
+Focused runs are subsets of the full suites; do not sum them as independent
+coverage. The observed durations are individual run times, not performance
+benchmarks.
+
+Evidence was supplied in this conversation as two inline focused outputs and
+two full-suite text attachments. The recording date is not an execution
+timestamp; the outputs supply no execution timestamp, explicit process exit
+code or tested Git revision. No database commands were rerun to record these
+results. Earlier checkpoint evidence is preserved.
+
+**Manual commands for a later rerun after code changes:** use PowerShell in
+`C:\src\component-based-software-engineering\cics-reservation`. No rerun is
+needed for this documentation update. Preserve the existing profiles, test
+guards and private `.env.testing`. Start with:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/UserAffiliationMigrationTest.php
+```
+
+Expected: 13 cases pass, with one intentional MySQL-only skip. Stop and review
+any failure before continuing. Confirm `cics_reservation_testing` contains only
+disposable data, then run the focused MySQL profile:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/UserAffiliationMigrationTest.php
+```
+
+Expected: all 14 focused cases pass without skips. `migrate:fresh` can erase all
+contents of this test database, even with the scoped migration list. The tests
+insert fictional fixtures and exercise rollback/reapply; teardown drops the
+last D03 batch, while earlier tables and fixtures may remain until the next
+fresh run. The dedicated test account must remain restricted to this target.
+After both focused runs pass, run and review each full suite separately:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml
+php vendor/bin/pest --configuration=phpunit.mysql.xml
+```
+
+The recorded full-suite counts describe this checkpoint rather than a fixed
+target for future changes. No development database migration is needed for
+these isolated tests. Rolling D03 back drops
+all membership history; reapplying creates an empty table. For retained data,
+prefer a reviewed forward correction or verified backup/restore. Before the
+migration has been applied, withdrawing this increment requires no database
+rollback. Tests intentionally destroy fixtures only in the isolated profiles.
+
+For CBSE, D03 is custom membership storage for the identity/eligibility component,
+composed with the existing user and affiliation foundations through foreign
+keys. It reuses Laravel migration, connection and testing facilities; it adds
+no membership package or dependency. The recorded manual runs qualify the
+tested storage behavior on both selected database profiles. Membership-service
+authorization, lifecycle, concurrency and integration verification remain work
+for later increments.
 
 ## Team workflow
 
