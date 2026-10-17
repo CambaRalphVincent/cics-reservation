@@ -8,10 +8,12 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D03 membership storage](#d03-membership-storage) is
-implemented; focused and full regression suites passed in the owner-supplied
-SQLite and MySQL runs. [D23 command-receipt storage](#d23-command-receipt-storage)
-is the preceding verified schema checkpoint.
+Current increment: [D04 resource storage](#d04-resource-storage) is implemented;
+focused and full regression suites passed in the owner-supplied SQLite and
+MySQL runs. [D03 membership storage](#d03-membership-storage) is the preceding
+verified schema checkpoint.
+[D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
+checkpoint.
 [D21 audit-history storage](#d21-audit-history-storage) records the earlier checkpoint.
 [AD-07 self-service deletion restriction](#ad-07-self-service-account-deletion)
 remains the latest account-behavior change. Earlier test reports describe
@@ -1202,6 +1204,185 @@ no membership package or dependency. The recorded manual runs qualify the
 tested storage behavior on both selected database profiles. Membership-service
 authorization, lifecycle, concurrency and integration verification remain work
 for later increments.
+
+## D04 resource storage
+
+**Status recorded on 17 October 2026: migration and focused tests implemented;
+focused and full regression suites passed in the owner's SQLite and MySQL runs.**
+This qualifies resource storage within the tested scope; it does not establish
+application to a development database or implementation of catalog services.
+No migration, database test or application bootstrap was executed by the
+assistant for this increment. Earlier checkpoint evidence remains unchanged.
+
+`database/migrations/2026_10_17_000000_create_resources_table.php` adds the
+shared resource catalog from design v0.6 and accepted AD-08 (1A and 2A). A row
+represents one room or one pooled equipment type, not an individual equipment
+asset. It inserts no catalog data and changes no preceding table.
+
+| Column | Storage and responsibility |
+|---|---|
+| `id` | Generated unsigned BIGINT primary key on MySQL; INTEGER primary key on SQLite |
+| `kind` | Required exact lowercase `room` or `equipment` |
+| `label` | Required readable label, 1–120 characters, with canonical spacing |
+| `total_qty` | NULL for rooms; explicitly supplied nonnegative INT for equipment |
+| `unavailable_on_hand` | NULL for rooms; explicitly supplied nonnegative INT for equipment |
+| `retired_at` | Nullable DATETIME(6) on MySQL; UTC is the application convention |
+| `version` | Required nonnegative INT, default 0; later services manage increments |
+
+There are exactly these seven fields, no automatic timestamps, normalized-name
+column, alias registry or foreign key. The unique `(kind, label)` key includes
+retired rows. It also supports lookups by kind without an additional kind-only
+index. Room and equipment rows may share a label. Retirement reserves the current
+label; reactivation uses the same ID. Renaming releases the former label for reuse.
+
+MySQL uses a column-specific `utf8mb4_0900_as_ci` label collation: Unicode
+case-insensitive, accent-sensitive and NO PAD. Thus case variants conflict,
+while an accented name can differ from its unaccented spelling. This avoids
+introducing an accent-folding rule. The exact-kind column uses
+`utf8mb4_0900_bin`. The database default and existing table collations stay
+unchanged. SQLite uses `NOCASE` for labels, which folds only ASCII letters;
+the MySQL-only Unicode comparison case is deliberately skipped on SQLite.
+See the [MySQL collation reference](https://dev.mysql.com/doc/refman/8.0/en/charset-mysql.html)
+and [SQLite collation reference](https://www.sqlite.org/datatype3.html#collation).
+
+The later service must trim surrounding whitespace and collapse whitespace
+runs to a single ASCII space before writing. The database rejects noncanonical
+stored labels rather than silently changing them: empty labels, outer spaces,
+doubled ASCII spaces, NUL, tabs/newlines and the remaining Unicode White_Space
+characters are rejected. Ordinary single spaces inside a label are allowed.
+SQLite additionally rejects BLOB labels so binary storage cannot bypass text
+uniqueness. This is storage validation; there is no user-input normalizer or
+catalog endpoint in this increment.
+
+CHECK constraints distinguish room and equipment shapes. Equipment must supply
+both counters, including explicit zero when appropriate. Counts and version
+range from 0 through 2,147,483,647; SQLite checks integer storage as well. MySQL
+INT conversion is not a substitute for validating an integer request value.
+There is intentionally no `unavailable_on_hand <= total_qty` constraint:
+truthful inventory corrections must remain recordable when they reveal a
+shortage. Commitment floors and operation-specific inventory rules require the
+later ledger and command services.
+
+The migration follows D03's Laravel connection/SQL pattern because the installed
+Schema Builder has no CHECK method. One CREATE TABLE statement includes all
+constraints and the unique key. It uses InnoDB on MySQL and rejects unsupported
+drivers before DDL. The existing MySQL 8.0.41 target supports these collations
+and enforced CHECK constraints. SQLite keeps the tested timestamp strings,
+but does not enforce MySQL datetime or unsigned-ID types.
+
+`tests/Feature/Database/ResourceMigrationTest.php` follows the established
+standalone `DatabaseMigrations` pattern. It builds the prior foundations
+through D03, then applies D04 in its own last batch. Focused coverage includes
+room/equipment shapes, defaults, label comparison and invalid spacing,
+retirement/reactivation, rename conflicts and former-label reuse, invalid
+counters and revisions, rollback/reapply preservation, and a duplicate-resource
+failure rolling back synthetic resource/audit/receipt writes together. Two
+MySQL-only cases cover storage metadata/limits and Unicode label comparisons.
+These are sequential storage tests, not simultaneous-request or endpoint tests.
+
+The schema does not enforce immutable kind/ID, prevent direct hard deletion,
+authorize catalog changes, automatically increment revisions or emit audit
+events. Later services must enforce these rules, independently authorize the
+actor, preserve saved request-name snapshots and staff assignments, and commit
+resource changes with the required D21 audit and D23 receipt in one transaction.
+The rollback test preserves existing foundation fixtures; it does not establish
+these future service guarantees.
+
+**Assistant static verification on 17 October 2026: passed.** Both PHP syntax
+checks passed. Pint initially reported only line endings in the new test file;
+after normalization, the explicit-file check passed. Independent source review
+also prompted a test correction: invalid kinds can violate both the enum and
+quantity-shape checks, so the test accepts either named CHECK failure without
+depending on engine evaluation order.
+
+```powershell
+php -l database/migrations/2026_10_17_000000_create_resources_table.php
+php -l tests/Feature/Database/ResourceMigrationTest.php
+php vendor/bin/pint --test --cache-file=../tmp/d04-resource-preparation-20261017/pint.cache database/migrations/2026_10_17_000000_create_resources_table.php tests/Feature/Database/ResourceMigrationTest.php
+```
+
+The formatter cache is outside the application repository. Hash comparison
+confirmed 27 existing files unchanged, including both test profiles, their
+example environment file, test guards, dependency files and earlier
+migrations/database tests. Private environment files were not opened or edited.
+
+**Owner-supplied verification results recorded on 17 October 2026:**
+
+| Run | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| Focused D04 / SQLite | 13 | 2 | 525 | 29.93 s |
+| Focused D04 / MySQL | 15 | 0 | 500 | 19.45 s |
+| Full suite / SQLite | 141 | 11 | 1,305 | 20.37 s |
+| Full suite / MySQL | 152 | 0 | 1,442 | 76.87 s |
+
+No failures were reported. SQLite's 11 skips are intentional MySQL-only cases:
+two each for affiliations, audit events, command receipts and resources, plus
+one each for permissions, user affiliations and user identity. The full suites
+include authentication, profile behavior, test-environment guards and earlier
+foundation regressions. Driver-specific branches account for the differing
+focused assertion totals; SQLite tests additional dynamic-type and BLOB guards.
+Focused runs are subsets of the full suites; do not add them as independent
+coverage. Durations describe individual runs, not performance benchmarks.
+
+Evidence was supplied in this conversation as two inline focused results and
+two full-suite text attachments. The recording date is not an execution
+timestamp. The outputs contain durations but no execution timestamp, tested
+Git revision, explicit process exit code or independent server/database identity
+report. The commands identify the selected test profiles. The assistant reviewed
+these outputs without rerunning tests or issuing database commands.
+
+The recorded runs qualify the tested storage behavior and existing regressions.
+Catalog endpoints, authorization, audited command services, simultaneous-request
+behavior and deployment readiness are outside this evidence. No development or
+production database application is established by the isolated test results.
+
+**Manual commands for a later rerun after code changes:** use PowerShell in
+`C:\src\component-based-software-engineering\cics-reservation`.
+No rerun is needed for this documentation-only update. Start with:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/ResourceMigrationTest.php
+```
+
+Expected: 13 passing cases and two intentional MySQL-only skips. Stop and review
+any failure before continuing. Confirm the dedicated
+`cics_reservation_testing` database contains only disposable test data,
+then run:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/ResourceMigrationTest.php
+```
+
+Expected: all 15 focused cases pass without skips. These tests use
+`migrate:fresh`, which can erase every table in the dedicated test database
+even with a scoped migration list. They create synthetic rows and exercise a
+D04 rollback/reapply. Teardown drops the last D04 batch; earlier foundation
+tables and fixtures may remain until the next fresh run. Preserve the existing
+restricted test account, private `.env.testing` and test guards.
+
+After both focused results pass, run and review each full suite separately:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml
+php vendor/bin/pest --configuration=phpunit.mysql.xml
+```
+
+The full suites discover the new migration and tests. The recorded totals
+describe this D04 checkpoint rather than fixed targets for future changes.
+No development-database migration is required for these isolated tests. Later
+schema or behavior changes need their own focused and regression evidence.
+
+Rolling D04 back drops every resource row; reapplying creates an empty catalog.
+Later dependent foreign keys will require rollback in reverse dependency order.
+For retained data, use a reviewed forward correction or verified backup/restore;
+a schema rollback does not recover deleted catalog data. Before application,
+withdrawing this increment requires no database rollback.
+
+For CBSE, D04 is custom domain storage using reused Laravel migration,
+connection, transaction and testing facilities. No package was added. The
+recorded owner-supplied runs provide storage qualification evidence for both
+selected database profiles. Catalog-service authorization, lifecycle,
+concurrency and integration qualification remain later work.
 
 ## Team workflow
 
