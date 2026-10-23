@@ -19,228 +19,255 @@ checkpoint.
 remains the latest account-behavior change. Earlier test reports describe
 the behavior at their respective checkpoints.
 
+## Start here
+
+| Guide | Use it for |
+|---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Task ownership, branches, reviews, migration coordination, and CBSE evidence |
+| [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
+
+The project is in **Development: database foundations**, with verification
+performed incrementally. D04 storage is verified; resource services, complete
+authorization, reservation workflows, and deployment readiness are not implied.
+The next planned schema increment is D05 staff scopes after this documentation
+checkpoint. The project leader is finishing the foundation before assigning
+independent feature work.
+
+The owner last reported a clean `feature/database-foundations` branch after
+committing D04. Ask the leader which shared branch/revision to start from;
+do not assume these changes are already pushed or merged into `main`.
+
+The [shared Google Drive folder](https://drive.google.com/drive/folders/1hFwAeE_XLbAxbdQfMS6nmk-JuQGSkp0o?usp=sharing)
+is the team location supplied by the project leader for SDLC documents.
+Request access from the leader if needed. Contents and teammate permissions have
+not been verified here. The numbered SDLC folders and `DOCUMENTS.md` in the
+leader's enclosing workspace are **outside this repository**. Links below that
+start with `../` work in that layout; a standalone clone needs the corresponding
+document from Drive. Ask the leader for the current approved version.
+
 ## Requirements
 
-| Tool | Version | Notes |
-|---|---|---|
-| PHP | 8.3 or newer, with `pdo_mysql` | The quickest Windows install is [php.new](https://php.new). Its build lacks the `intl` extension, which is fine for now. |
-| Composer | 2.x | Installed by php.new |
-| Node.js and npm | Node 22 LTS or newer | For building the CSS and JavaScript |
-| MySQL | 8.0 | MySQL Workbench is the easiest way to run the SQL below |
-| Git | any recent | |
+These requirements reflect the checked-in lockfiles reviewed on 23 October 2026.
 
-Check what you have:
+| Tool | Requirement | Notes |
+|---|---|---|
+| PHP | PHP 8.5.x recommended; the current lock also permits 8.4.x from 8.4.1 | PHP 8.3 meets the root manifest but not all locked development dependencies. Use `pdo_mysql` and `pdo_sqlite` for both test profiles; verify remaining extensions with Composer. |
+| Composer | 2.x | Install from the existing lockfile. |
+| Node.js and npm | Node 22.x, at least 22.13.0 | Satisfies the locked Vite, concurrently, and optional Multiplex engine requirements. Use `package-lock.json`. |
+| MySQL | MySQL 8; reference environment 8.0.41 | Uses enforced CHECK constraints and MySQL 8 collations. Other versions need verification; MariaDB is not the tested target. |
+| Git | A maintained installation | The developer runs every Git command manually. |
+| MySQL Workbench | Optional | A GUI for the manual SQL steps; a new connection profile does not create a database or account. |
+
+From PowerShell, check the local tools:
 
 ```powershell
 php --version
 composer --version
 node --version
+npm --version
 ```
+
+These commands report versions without installing anything. If a tool is missing,
+agree on its installation first. Do not bypass platform requirements or change
+lockfiles to make installation succeed.
 
 ## Setup
 
-Run these in PowerShell, from the folder where you keep projects. Steps 1 to 8
-are done once per laptop.
+These are **manual steps for a new local development checkout**, separate from
+test setup. Existing developers should verify their setup instead of repeating
+creation commands or replacing keys. Use only synthetic demonstration records.
 
-**1. Clone the repository and enter it.**
+### 1. Obtain the agreed starting revision
+
+From your chosen projects folder, clone manually:
 
 ```powershell
 git clone https://github.com/CambaRalphVincent/cics-reservation.git
-cd cics-reservation
+Set-Location .\cics-reservation
 ```
 
-**2. Install the PHP packages.** This creates the `vendor` folder. It takes a few minutes.
+This creates a local checkout. Confirm the leader's agreed branch/revision using
+[CONTRIBUTING.md](CONTRIBUTING.md) before installation; the default clone branch
+may not contain the current foundation. All following shell commands run from
+your clone's application root, the folder containing `artisan` and
+`composer.json`. On the leader's laptop this is
+`C:\src\component-based-software-engineering\cics-reservation`; teammates use their
+own clone path.
+
+### 2. Install the locked dependencies
 
 ```powershell
 composer install
-```
-
-**3. Install the frontend packages and build the assets.**
-
-```powershell
-npm install
+composer check-platform-reqs
+npm ci
 npm run build
 ```
 
-**4. Create your private settings file.** `.env` is ignored by Git and never
-committed. Each teammate has their own copy.
+This creates `vendor/`, replaces the local `node_modules/` installation, and
+writes frontend build output. Composer runs the existing autoload/package
+discovery scripts; this is not a read-only operation. `npm ci` uses the committed
+lockfile and the repository's `.npmrc` policy. Stop on an error; do not substitute
+an update command or disable checks. Expected: successful installation, satisfied
+PHP/extension requirements, and a successful Vite build. Unexpected lockfile
+changes need review.
+
+### 3. Create private development settings once
+
+Before entering any credentials, run these read-only Git checks manually:
 
 ```powershell
-Copy-Item .env.example .env
+git check-ignore -v -- .env
+git ls-files -- .env
+```
+
+The first should show the ignore rule; the second should print nothing. If the
+file is tracked, stop and ask the leader before adding credentials.
+
+```powershell
+if (Test-Path -LiteralPath .env) {
+    throw 'A local .env already exists. Review it privately; do not overwrite it.'
+}
+Copy-Item -LiteralPath .env.example -Destination .env
+```
+
+This creates only your private settings file. Keep its local development target:
+`mysql`, `127.0.0.1:3306`, database `cics_reservation`, user `cics_app`.
+Review inherited environment overrides and any configuration cache before
+bootstrapping the app. For this newly created file with a blank `APP_KEY`, run:
+
+```powershell
 php artisan key:generate
 ```
 
-**5. Create the database and the app's MySQL account.** Open MySQL Workbench,
-connect as root, and run the lines below. Replace the placeholder with a
-password you invent, using letters, digits, `-`, `_`, or `.` only, and keep
-the single quotes.
+Expected: a key is set privately in `.env`. Do not print it or regenerate an
+existing key routinely; changing it can invalidate encrypted data and sessions.
+
+### 4. Provision or verify your local development database
+
+For an existing setup, verify the connection and grants with the leader and skip
+the creation statements. For a **new empty local setup**, use an administrative
+Workbench connection only for provisioning. First run this read-only preflight:
 
 ```sql
-CREATE DATABASE IF NOT EXISTS cics_reservation CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'cics_app'@'localhost' IDENTIFIED BY 'your-invented-password';
-GRANT ALL PRIVILEGES ON cics_reservation.* TO 'cics_app'@'localhost';
+SELECT CURRENT_USER() AS authenticated_account,
+       VERSION() AS mysql_version,
+       @@port AS port,
+       @@global.partial_revokes AS partial_revokes,
+       @@global.mandatory_roles AS mandatory_roles;
+
+SELECT SCHEMA_NAME
+FROM information_schema.SCHEMATA
+WHERE SCHEMA_NAME = 'cics_reservation';
+
+SELECT User, Host
+FROM mysql.user
+WHERE User = 'cics_app';
 ```
 
-The app logs in as `cics_app`, which can only reach this one database.
-Never put the root password in the project.
+Continue with the following recipe only on the intended local MySQL server,
+with port 3306, `partial_revokes = 0`, empty `mandatory_roles`, and no matching
+schema or account. If anything differs, review it with the leader; do not change
+global server settings or delete existing objects to fit this recipe.
 
-**6. Put your password in `.env`.** Open `.env` and set this line. No quotes
-are needed unless the password contains spaces.
+```sql
+CREATE DATABASE `cics_reservation`
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-```ini
-DB_PASSWORD=your-invented-password
+CREATE USER 'cics_app'@'127.0.0.1' IDENTIFIED BY RANDOM PASSWORD;
+
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
+ON `cics\_reservation`.*
+TO 'cics_app'@'127.0.0.1';
+
+SHOW GRANTS FOR 'cics_app'@'127.0.0.1';
 ```
 
-The other database lines are already correct in `.env.example`.
+These statements create a database/account and grant rights for local development
+and migrations. Save the generated password privately before closing its result
+tab; do not share screenshots of that result. Expected grants: `USAGE` and the
+listed privileges on only the escaped development schema, with no roles or
+`GRANT OPTION`. With `partial_revokes = 0`, escaped underscores prevent the
+database grant from matching other schema names. See the
+[MySQL GRANT reference](https://dev.mysql.com/doc/refman/8.0/en/grant.html).
+This is a local development account, not a production privilege design.
 
-**7. Create the tables.**
+Enter its password privately in `.env`. Follow the dotenv quoting guidance in
+[TESTING.md](TESTING.md) if needed; it also applies to development settings.
+Never use root as the app user. Create a separate Workbench connection using
+Standard TCP/IP, `127.0.0.1`, port `3306`, user `cics_app`, and default schema
+`cics_reservation`. Verify in that connection:
+
+```sql
+SELECT CURRENT_USER() AS authenticated_account,
+       DATABASE() AS selected_database;
+SHOW GRANTS;
+SHOW TABLES FROM `cics_reservation`;
+```
+
+Expected on this new setup: `cics_app@127.0.0.1`, the development schema, only
+the scoped privileges above, and zero tables. A mismatch or nonempty database
+needs review before migration. If creation stops partway, inspect what succeeded;
+do not rerun blindly, drop anything, or rotate an existing account's password.
+
+### 5. Apply reviewed development migrations manually
+
+Only after confirming the target above and privately checking that `.env` points
+to it:
 
 ```powershell
 php artisan migrate
 ```
 
-Expected: a list of migrations, each ending in `DONE`.
+This changes the development schema. Expected: pending migrations report
+`DONE`. Refresh Workbench to inspect the new tables. If a migration fails,
+keep the error and inspect the migration state with the leader before retrying.
+Do not use a reset as a generic fix. Rollback may remove data and needs its own
+review; database tests belong in the separate disposable test database.
 
-**8. Run the app.**
-
-```powershell
-php artisan serve
-```
-
-Open http://127.0.0.1:8000, register a test account with made-up details, and
-confirm the dashboard loads. Press Ctrl+C to stop.
-
-Use only synthetic data. The project stores no real personal data.
-
-**Shortcut.** After steps 1, 4, 5, and 6, this one command does steps 2, 3,
-and 7 together:
+### 6. Start the local demonstration
 
 ```powershell
-composer run setup
+php artisan serve --host=127.0.0.1
 ```
+
+Open the local address printed by Artisan (normally http://127.0.0.1:8000),
+register with made-up details, and check the dashboard. Press Ctrl+C to stop.
+This development server/debug setup is for a local classroom demonstration.
+Next, prepare [the test environments](TESTING.md) before running any tests.
+
+Do not use `composer run setup` as a harmless shortcut: its current script
+generates an application key, runs `migrate --force`, installs packages, and builds
+assets. The staged instructions above make those effects reviewable.
 
 ## Day-to-day commands
 
-| Task | Command |
-|---|---|
-| Start server, queue worker, log viewer, and Vite together | `composer run dev` |
-| Start only the web server | `php artisan serve` |
-| Rebuild CSS and JS after changing views | `npm run build` |
-| Run all tests | `php artisan test` |
-| Run one test file | `php artisan test tests/Feature/Auth/AuthenticationTest.php` |
-| Apply new migrations after pulling | `php artisan migrate` |
-| Rebuild your local database from scratch | `php artisan migrate:fresh --seed` |
-| Format PHP code before committing | `vendor/bin/pint --dirty` |
+Run from the application root. These are commands for the developer to execute,
+not authorization for an agent to run them.
 
-The default test profile uses an in-memory SQLite database. An explicit MySQL
-profile is also available for checking MySQL-specific behavior.
+| Task | Command or guide | Effect |
+|---|---|---|
+| Start the local web server | `php artisan serve --host=127.0.0.1` | Starts a local process; requests can write development data. |
+| Start the configured development processes | `composer run dev` | Runs the repository's development script, including background development services. |
+| Rebuild frontend assets | `npm run build` | Writes build output. |
+| Check PHP syntax in a changed file | `php -l path/to/changed.php` | Static syntax check; replace the example path. |
+| Check formatting in a changed file | `php vendor/bin/pint --test path/to/changed.php` | Checks without applying formatting or selecting files through Git. |
+| Run focused or full tests | [TESTING.md](TESTING.md) | Manual; database tests can rebuild test tables. |
+| Apply an agreed schema increment | Review first, then `php artisan migrate` manually | Changes the privately verified development database. |
+
+Do not treat `migrate:fresh --seed` as routine maintenance: it drops tables.
+Do not use `pint --dirty`; it invokes Git for file selection.
 
 ## Separate test configuration
 
-Run the commands in this section from the application folder:
-`C:\src\component-based-software-engineering\cics-reservation` on this laptop.
+[TESTING.md](TESTING.md) is the canonical setup and execution guide.
+The default `phpunit.xml` profile uses SQLite `:memory:`; the explicit
+`phpunit.mysql.xml` profile uses the isolated local MySQL database and account.
+Both environments and their guards remain in place.
 
-| File | Purpose |
-|---|---|
-| `phpunit.xml` | Default SQLite `:memory:` tests |
-| `phpunit.mysql.xml` | Opt-in tests using `127.0.0.1:3306`, database `cics_reservation_testing`, account `cics_laan_test` |
-| `.env.testing.example` | Shareable template with a password placeholder |
-| `.env.testing` | Ignored local test settings, test encryption key, and test password |
-| `tests/Support/TestEnvironment.php` | Rejects unsafe effective test settings without connecting to a database |
-
-On this laptop, `.env.testing` has been prepared with a fresh local test key and
-a password placeholder. On another checkout, copy `.env.testing.example` to
-`.env.testing` (only if the local file does not already exist), then generate a
-test key with `php artisan key:generate --env=testing`. That command changes the
-local test settings file. Never copy production credentials into test settings.
-
-In `.env.testing`, replace only `REPLACE_WITH_YOUR_LOCAL_TEST_PASSWORD` with the
-password already saved for the dedicated test account. Keep it private. Keep the
-surrounding single quotes if the password contains no single quote. Otherwise,
-use double quotes and escape backslashes as `\\`, double quotes as `\"`, and
-dollar signs as `\$`; a single quote stays literal inside double quotes. Do not
-put a password in either XML profile or in `.env.testing.example`. If dotenv
-reports a parsing error, do not share its full output: it may include the value.
-
-Keep `DB_CONNECTION=sqlite` and `DB_DATABASE=:memory:` in `.env.testing`.
-The MySQL XML profile supplies its own nonsecret target values when selected.
-The SQLite profile works while the MySQL password placeholder is still present.
-Application tests require `.env.testing`; they do not fall back to `.env`.
-
-Verify the local file is excluded before entering credentials. Run these Git
-commands yourself from the application folder:
-
-```powershell
-git check-ignore -v -- .env.testing
-git ls-files -- .env.testing
-```
-
-These are read-only. The first should identify the `/.env.testing` ignore rule;
-the second should print nothing. If the file is tracked, stop before entering a
-password and review its tracking separately. An ignore rule is not encryption
-and does not remove a file that Git already tracks.
-
-**Configuration-only verification (no database access):**
-
-```powershell
-php -l tests/TestCase.php
-php -l tests/Support/TestEnvironment.php
-php -l tests/Unit/TestEnvironmentTest.php
-php vendor/bin/pint --test tests/TestCase.php tests/Support/TestEnvironment.php tests/Unit/TestEnvironmentTest.php
-php vendor/bin/pest tests/Unit/TestEnvironmentTest.php --do-not-record-test-run-history
-```
-
-The unit checks use synthetic configuration and mock applications. They do not
-boot Laravel, connect to MySQL or SQLite, or run migrations.
-
-**Database test commands for a later, explicitly approved step:**
-
-```powershell
-# Default SQLite profile:
-php vendor/bin/pest --configuration=phpunit.xml
-# Dedicated MySQL profile:
-php vendor/bin/pest --configuration=phpunit.mysql.xml
-```
-
-Do not run these full-suite commands during configuration setup. Feature tests
-use `RefreshDatabase`, which can rebuild the selected database. Only disposable
-test data belongs in `cics_reservation_testing`. Keep the test account restricted
-to that exact database; the PHP guard complements the MySQL grants.
-
-`Tests\TestCase::createApplication()` installs checks before providers boot and
-before `RefreshDatabase` runs. It rejects cached configuration, unexpected
-environment files, driver/profile mismatches, connection URLs, read/write
-overrides, disk-backed SQLite, unexpected MySQL targets/accounts/sockets, and
-missing or placeholder MySQL passwords. Both PHPUnit profiles force
-`CACHE_STORE=array`. The guard also requires the effective default store and
-the named array store's driver to be `array`, and the permission cache store to
-be either `default` or `array`. Persistent, missing or unresolved permission
-cache settings are rejected before providers boot, including on SQLite.
-This prevents the permission migration's cache invalidation from reaching a
-shared file, database or network cache. Inherited shell variables can cause a
-safe refusal: review them instead of bypassing the check. After reviewing any
-configuration-cache error, `php artisan config:clear` removes the cache file;
-it is a separate manual step, not part of this setup.
-
-This setup supports one local test database, sequential runs, and the existing
-default-connection tests. Parallel databases, explicit additional connections,
-and tests using cached configuration need a separate design review. Recheck the
-`createApplication()` override against Laravel's parent method after a framework
-upgrade. The guard is not a restriction on arbitrary Artisan commands or tests
-that deliberately change configuration later.
-
-To undo the test setup, restore only the reviewed test-profile, test-bootstrap,
-and README changes. Keep `.env.testing` ignored while it contains local values.
-No database deletion is needed to reverse these file changes.
-
-For manual review, run `git status --short`, `git diff --check`, and
-`git diff -- .gitignore phpunit.xml tests/TestCase.php README.md` from the same
-application folder. These read-only commands show changes and whitespace issues;
-an empty `git diff --check` result means no whitespace errors were found. Git's
-ordinary diff omits untracked new files, so also inspect `phpunit.mysql.xml`,
-`.env.testing.example`, `tests/Support/TestEnvironment.php`, and
-`tests/Unit/TestEnvironmentTest.php` in the editor. Keep the local `.env.testing`
-out of shared output and staging.
+The sections below are **historical verification evidence**, not a second setup
+runbook. Their commands, local runtime paths, counts, and limitations describe
+the corresponding recorded checkpoint. Use TESTING.md for current commands.
 
 ## D01 user identity migration verification
 
@@ -1386,39 +1413,21 @@ concurrency and integration qualification remain later work.
 
 ## Team workflow
 
-**Commit identity.** GitHub blocks pushes that expose a private email. Before
-your first commit, set the no-reply address once per clone. Find your numeric
-ID and the exact address on GitHub under Settings, then Emails.
-
-```powershell
-git config user.email "YOUR-ID+YOUR-USERNAME@users.noreply.github.com"
-```
-
-**Branches.** `main` must always run. Work on a branch named after the
-feature, for example `feature/approval-routing`, and open a pull request into
-`main`. One coherent change per commit, with an imperative summary line. When a
-commit adds a reused component, name its reuse type in the message, for
-example `Add Spatie laravel-permission roles (Component Reuse)`.
-
-**Database changes.** Never change a table by hand in Workbench. Write a
-migration, and never edit a migration that a teammate may already have run.
-Shared starting data goes in seeders.
-
-**Rules.**
-
-- Never commit `.env`. If one is pushed by mistake, treat its password as leaked and change it.
-- Do not add or upgrade Composer or npm packages without agreeing as a team. Every dependency is a component decision.
-- Run `php artisan test` before opening a pull request.
+Use [CONTRIBUTING.md](CONTRIBUTING.md) for task claims, the leader-confirmed
+starting branch, manual Git review/staging, pull requests, migration coordination,
+CBSE records, and handoffs. Keep changes small and reviewable. The shared Drive
+folder holds SDLC documents; README records implemented and verified checkpoints.
 
 ## Troubleshooting
 
-| Message | Cause | Fix |
-|---|---|---|
-| `Could not open input file: artisan` | You are not inside the `cics-reservation` folder | `cd cics-reservation` |
-| `Access denied for user 'cics_app'@'localhost'` | Password in `.env` differs from the one in `CREATE USER` | Fix `.env`, or run `ALTER USER 'cics_app'@'localhost' IDENTIFIED BY '...'` in Workbench |
-| `Failed to parse dotenv file. Encountered unexpected whitespace` | A `.env` value with a space is not quoted | Wrap the value in double quotes, for example `APP_NAME="CICS Laan"` |
-| `Connection refused` on port 3306 | MySQL is not running | Start the `MySQL80` service. Do not run XAMPP's MySQL at the same time. |
-| `The "intl" PHP extension is required` | php.new builds have no `intl`. Only affects `php artisan db:show` and number formatting for now. | Ignore until the team moves to the official PHP build |
-| `Unable to locate file in Vite manifest` | Assets not built | `npm run build` |
-| `GH007: Your push would publish a private email address` | Commit made with your real email | Set the no-reply address above, then `git commit --amend --reset-author --no-edit` |
-| Registration page shows no styling | Assets not built, or Vite dev server not running | `npm run build`, or use `composer run dev` |
+| Symptom | Next step |
+|---|---|
+| `Could not open input file: artisan` | Open PowerShell in the application root containing `artisan`. |
+| Dependency/platform requirement failure | Check the locked requirements and enabled PHP extensions. Do not use `--ignore-platform-reqs` or edit lockfiles to bypass the problem. |
+| MySQL access denied | Privately check the intended host/account/password and grants in Workbench. Do not reset root or widen privileges as a shortcut. |
+| Dotenv parsing failure | Check quoting privately. Error output may include a secret; share only a sanitized error. |
+| MySQL connection refused on port 3306 | Check the intended local MySQL service. Avoid starting a second database server on the same port. |
+| Missing `intl` or another extension | Check whether the failed command/dependency needs it and agree on the environment change; do not suppress the error. |
+| Vite manifest missing or unstyled page | Build assets with `npm run build`, or start the agreed Vite development process. |
+| Test environment guard refuses to start | Follow [TESTING.md](TESTING.md); correct the environment rather than bypassing the guard. |
+| GitHub `GH007` private-email rejection | Set the correct repository-local no-reply identity as described in CONTRIBUTING.md. Coordinate any existing-commit correction with the leader before rewriting history. |
