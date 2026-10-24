@@ -8,10 +8,11 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D04 resource storage](#d04-resource-storage) is implemented;
+Current increment: [D05 staff scope storage](#d05-staff-scope-storage) is implemented;
 focused and full regression suites passed in the owner-supplied SQLite and
-MySQL runs. [D03 membership storage](#d03-membership-storage) is the preceding
-verified schema checkpoint.
+MySQL runs. [D04 resource storage](#d04-resource-storage) is the preceding
+verified schema checkpoint. [D03 membership storage](#d03-membership-storage)
+records an earlier checkpoint.
 [D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
 checkpoint.
 [D21 audit-history storage](#d21-audit-history-storage) records the earlier checkpoint.
@@ -28,11 +29,10 @@ the behavior at their respective checkpoints.
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
 The project is in **Development: database foundations**, with verification
-performed incrementally. D04 storage is verified; resource services, complete
-authorization, reservation workflows, and deployment readiness are not implied.
-The next planned schema increment is D05 staff scopes after this documentation
-checkpoint. The project leader is finishing the foundation before assigning
-independent feature work.
+performed incrementally. D05 storage is the latest checkpoint with passing
+focused and full SQLite/MySQL suites. Resource services, complete authorization,
+reservation workflows and deployment readiness are not implied. The project
+leader is finishing the foundation before assigning independent feature work.
 
 The owner last reported a clean `feature/database-foundations` branch after
 committing D04. Ask the leader which shared branch/revision to start from;
@@ -1410,6 +1410,226 @@ connection, transaction and testing facilities. No package was added. The
 recorded owner-supplied runs provide storage qualification evidence for both
 selected database profiles. Catalog-service authorization, lifecycle,
 concurrency and integration qualification remain later work.
+
+## D05 staff scope storage
+
+**Prepared on 24 October 2026; focused and full SQLite/MySQL suites passed
+in the owner-supplied results.** The owner
+accepted exact action-specific capability names and the lifecycle semantics
+below during design review. This records that accepted refinement; it does
+not claim the shared design document has already been revised.
+
+[The D05 migration](database/migrations/2026_10_24_000000_create_staff_scopes_table.php)
+adds an empty table after D04. It changes no preceding table and creates no
+roles, permissions or assignments.
+
+| Column | Storage and responsibility |
+|---|---|
+| `user_id` | Required reference to `users.id` |
+| `resource_id` | Required reference to `resources.id` |
+| `capability` | Required exact action name, VARCHAR(32), from the allowlist below |
+| `active` | Required stored 0 or 1, default 0 |
+| `assigned_at` | Required DATETIME(6) on MySQL, no default; latest activation time under the service contract |
+| `revision` | Required BIGINT UNSIGNED on MySQL, default 0; later services advance it without resetting |
+
+The primary key is `(user_id, resource_id, capability)`. Inactive rows reserve
+that same key. Both foreign keys restrict parent deletion and ID changes even
+after revocation. There is no surrogate ID, automatic timestamp or duplicated
+resource kind. The primary key supports user/exact-scope lookups; one additional
+`resource_id` index supports reverse resource lookups and its foreign key.
+
+The accepted vocabulary and future service compatibility rules are:
+
+| Resource kind | Capability names |
+|---|---|
+| Room and equipment | `reservation.decide-assigned`, `reservation.view-assigned`, `utilization.view-assigned`, `utilization.export-assigned`, `audit.view-assigned` |
+| Room only | `room.observe-assigned` |
+| Equipment only | `equipment.release-assigned`, `equipment.no-show-assigned`, `equipment.receive-assigned`, `equipment.condition-assigned`, `equipment.correct-assigned`, `equipment.close-assigned`, `equipment.reconcile-assigned`, `overdue.view-assigned` |
+
+The database enforces this exact 14-name vocabulary. MySQL uses
+`utf8mb4_0900_bin` for case-, accent- and trailing-space-sensitive comparison;
+SQLite uses BINARY plus a text-type check. Blank, broad duty categories,
+wildcards, own/global/admin names and noncanonical spellings are rejected.
+Cross-table resource-kind compatibility remains a service rule at both
+assignment and use; a row CHECK does not implement it.
+
+Granting activates a row. Revocation retains its triple and `assigned_at`,
+sets `active` to false and advances the revision. Reactivation uses the same
+row, advances the revision again and replaces `assigned_at` with the latest
+activation time. Earlier activations/revocations belong in D21 history.
+These transitions require explicit future service writes: the schema does not
+automatically advance revisions, enforce monotonicity or forbid direct child
+deletion/key changes. Even an inactive row that was never activated can be
+stored with a supplied timestamp; the service owns its semantic truth.
+
+MySQL retains the native unsigned revision range, 0 through
+18,446,744,073,709,551,615. SQLite supports 0 through
+9,223,372,036,854,775,807 and checks integer storage. Future services must
+preserve revision precision, including transport through PHP/JSON/browser
+clients, and reject exhaustion before incrementing. Tests compare large values
+as decimal strings. SQL conversion is not request-input validation. UTC remains
+an application convention; SQLite does not reproduce MySQL datetime validation.
+
+The migration follows D03's connection/SQL pattern because the installed
+Blueprint has no CHECK API. MySQL creates the InnoDB table, constraints and
+index together. SQLite creates its table and separate index in an explicit
+transaction. Unsupported drivers fail before DDL. No trigger, service/model,
+dependency, test-profile change or historical migration edit is needed.
+
+[The focused suite](tests/Feature/Database/StaffScopeMigrationTest.php) follows
+the standalone `DatabaseMigrations` pattern: build D01-D04, D21, D23 and
+package foundations, then apply D05 in its own last batch. Its 15 cases cover
+composite-key conflicts, inactive duplicates, allowed/invalid capabilities,
+NULL/type/range failures, defaults, both parent restrictions, explicit
+lifecycle storage, rename/retirement preservation, upgrade/rollback/reapply
+preservation, and rollback of synthetic scope/user-revision/audit/receipt
+writes after a duplicate. The synthetic D21 fixture identifies the target user
+and carries the full scope key in its snapshot; it does not invent a scope ID.
+
+**Security and regression boundary:** neither a scope row nor a permission
+alone grants resource authority. Future server policies must check current
+permission, active applicable scope, resource kind, action-specific identity/duty/state,
+and the independent-decision/custody rules. Permission removal must deny
+continued use of a retained active scope. Restoring that permission can restore
+authority unless the assignment was explicitly revoked. Keep policy actions
+distinct from raw Spatie permission names so its Gate callback cannot bypass
+resource checks. Read/export/audit capabilities remain separate from processing.
+Resource retirement blocks new requests under WD09; it must not blanket-block
+processing of existing obligations.
+
+Before exposing scope commands, add unauthenticated/wrong-role/wrong-scope/
+wrong-kind and self-decision/self-custody denial tests, stale-revision and
+permission-revocation tests, replay and simultaneous first-grant/revoke tests,
+and limits on command abuse. Follow the accepted deterministic lock order,
+including the target-user lock when a scope row does not yet exist; read current
+authority after lock waits. Commit state/revisions with D21 and D23 together.
+Endpoint authorization, real concurrency, replay, audit history and deployment
+readiness are not established by these storage tests.
+
+**Assistant static verification on 24 October 2026: passed.** Both syntax
+checks and the explicit-file Pint check passed. The exact commands were:
+
+```powershell
+php -l database/migrations/2026_10_24_000000_create_staff_scopes_table.php
+php -l tests/Feature/Database/StaffScopeMigrationTest.php
+php vendor/bin/pint --test --cache-file=../tmp/d05-staff-scope-pint-20261024.cache database/migrations/2026_10_24_000000_create_staff_scopes_table.php tests/Feature/Database/StaffScopeMigrationTest.php
+```
+
+The formatter cache is outside the application repository. Independent source
+review corrected the MySQL boolean metadata expectation, added actual excluded
+college-wide permission keys, and required the synthetic transaction to reach
+the intended duplicate insert before its rollback assertion could pass.
+
+**Not run by the assistant:** database tests, migrations, application bootstrap
+and Git commands. D04's historical passing totals do not qualify D05.
+
+**Owner-supplied focused results recorded on 24 October 2026:**
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| MySQL | 15 | 0 | 486 | 20.35 s | 0 |
+| SQLite | 14 | 1 | 530 | 0.98 s | 0 |
+
+Neither run reported failures. SQLite's WARN heading corresponds to the single
+intentional MySQL metadata/unsigned-range skip. SQLite's extra dynamic-type
+and BLOB checks account for different assertion totals; these durations are
+individual test runs, not performance benchmarks. The supplied commands select
+the intended profiles and include the displayed exit codes. The output does
+not identify the tested Git revision or include an execution timestamp; the
+date above is the recording date. These focused results qualify D05 storage
+behavior; full-suite evidence follows below. Endpoint authorization and real
+concurrency remain outside this evidence. The assistant did not rerun either suite.
+
+**Owner-supplied full regression results recorded on 24 October 2026:**
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 155 | 12 | 1,835 | 29.13 s | 0 |
+| MySQL | 167 | 0 | 1,928 | 119.61 s | 0 |
+
+The two pasted full-suite attachments report no failures or unexpected
+diagnostics. Their displayed commands and exit codes match the full-profile
+one-liners below. SQLite's 12 skips are intentional MySQL-only cases: two each
+for affiliations, audit events, command receipts and resources, plus one each
+for permissions, staff scopes, user affiliations and user identity. Each of
+those 12 named cases passes in the supplied MySQL run. Both outputs contain
+167 cases across 18 groups, including authentication, profile/account behavior,
+test-environment guards and all preceding database foundations.
+
+Focused cases are included in the full suites; do not add the runs as distinct
+coverage. As with the focused evidence, these outputs provide durations and
+exit codes but no execution timestamp, tested Git revision or independent
+server/account identity report. The date above is the recording date. The
+assistant reviewed the supplied output without rerunning tests or issuing
+database commands. These results qualify D05 storage and the exercised
+regressions; they do not establish complete authorization, concurrent command
+behavior, deployment readiness or migration of a development/production database.
+
+Manual verification uses PowerShell in
+`C:\src\component-based-software-engineering\cics-reservation`.
+Before each database run, follow [TESTING.md](TESTING.md): verify the selected
+profile, disposable test data, uncached configuration, and no concurrent runs.
+For MySQL, confirm the dedicated local `cics_reservation_testing` database and
+restricted `cics_laan_test` account. These suites use `migrate:fresh`, which
+can destroy every table in their selected database.
+
+The commands below identify the reported runs. No test rerun is needed for
+this documentation-only update; rerun after relevant source changes.
+For a later rerun, start with SQLite and inspect its result:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Database/StaffScopeMigrationTest.php; $LASTEXITCODE
+```
+
+Expected: 14 passing cases, one MySQL-only metadata/unsigned-range skip, and
+exit 0. If that passes, run focused MySQL:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Database/StaffScopeMigrationTest.php; $LASTEXITCODE
+```
+
+Expected on a later rerun: all 15 cases pass, no skips, exit 0. Stop and review
+any failure before continuing. Both focused and full profiles have passed in
+the owner-supplied results. Retain these full-profile commands for later
+regression checks and run them separately:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+```
+
+Wait for completion and review the result before starting MySQL:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+```
+
+Record sanitized output, exit codes, counts/skips, date and manually identified
+tested revision/uncommitted state. No development migration is required for
+these isolated tests. A failure or interruption may leave partial test state;
+retain its output and use TESTING.md recovery guidance.
+
+Rolling D05 back drops all scope assignments. Reapplying creates an empty table;
+it does not restore assignments. Earlier foundations remain, and later dependent
+migrations must be rolled back first. Retained data needs a reviewed forward
+correction or verified backup/restore. Before application, withdrawing the
+source change needs no database rollback.
+
+For manual source review, run `git status --short`, `git diff --stat`,
+`git diff --check` and `git diff -- README.md`. These commands do not change
+files. Expected scope: this README, CONTRIBUTING.md and the two new PHP files.
+Ordinary `git diff` omits untracked files; open both linked sources explicitly and
+review the staged diff again before committing. All Git operations remain manual.
+
+For CBSE, this is custom domain storage composed with existing Laravel
+13.33.0 migration/connection/transaction facilities (MIT), Pest 5.2.1 (MIT)
+and PHPUnit 13.3.4 (BSD-3-Clause). Lockfile and installed versions were inspected.
+Spatie Permission 8.3.0 (MIT) remains the permission component; D05 does not
+implement its model/policy integration. No package was added or modified.
+Static checks and the owner-supplied focused and full runs provide storage
+and regression qualification evidence for this increment. Command-service,
+authorization and concurrency qualification remain later work. Revisit extra
+indexes only when measured queries justify them, and service abstractions when
+actual command boundaries require them.
 
 ## Team workflow
 

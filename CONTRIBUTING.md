@@ -9,7 +9,8 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 ## Before taking a task
 
 The leader is completing the shared foundation before distributing application
-work. D04 resource storage is the latest recorded implementation checkpoint;
+work. D05 staff scope storage is the latest checkpoint with owner-supplied
+passing focused and full SQLite/MySQL suites;
 this does not mean reservation, approval, custody, or authorization workflows
 are ready. Read the current README before planning against a component.
 
@@ -25,7 +26,7 @@ the team's task discussion or pull request:
 As of this documentation checkpoint, the owner reported working on
 `feature/database-foundations`. Publication of that branch and its merge into
 `main` have not been confirmed. The leader must identify a starting revision
-available to teammates. Do not assume a clone of `main` contains D04. Keep
+available to teammates. Do not assume a clone of `main` contains D05. Keep
 `main` runnable; use task branches and reviewed pull requests. If another task
 changes your interface or schema, resolve that dependency before proceeding.
 
