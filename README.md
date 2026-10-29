@@ -1645,7 +1645,9 @@ suites passed.** This bounded increment follows Design v0.6
 sections 13, 15 (CQ-03), 19 and 23, and supports US-01/02/26 without marking
 those stories complete. Earlier SDLC records and test evidence remain historical
 evidence; the results below qualify this bounded integration and the exercised
-regressions. A separate SDLC documentation checkpoint remains to be recorded.
+regressions. The [29 October SDLC checkpoint](../DOCUMENTS.md#c01-cq03-documentation-checkpoint-on-29-october-2026)
+records Development and Verification v1.4 and preserves the earlier documents
+and test evidence.
 
 [User](app/Models/User.php) now uses the installed Spatie Permission 8.3.0
 (MIT) HasRoles trait alongside HasFactory and Notifiable. The existing web
