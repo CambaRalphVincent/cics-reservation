@@ -8,11 +8,11 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D05 staff scope storage](#d05-staff-scope-storage) is implemented;
-focused and full regression suites passed in the owner-supplied SQLite and
-MySQL runs. [D04 resource storage](#d04-resource-storage) is the preceding
-verified schema checkpoint. [D03 membership storage](#d03-membership-storage)
-records an earlier checkpoint.
+Current increment: [C01/CQ-03 User-Spatie integration](#c01cq-03-user-spatie-integration)
+is implemented; focused and full regression suites passed in the owner-supplied
+SQLite and MySQL runs. [D05 staff scope storage](#d05-staff-scope-storage) is the
+preceding verified checkpoint. [D04 resource storage](#d04-resource-storage)
+and [D03 membership storage](#d03-membership-storage) record earlier checkpoints.
 [D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
 checkpoint.
 [D21 audit-history storage](#d21-audit-history-storage) records the earlier checkpoint.
@@ -28,9 +28,9 @@ the behavior at their respective checkpoints.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: database foundations**, with verification
-performed incrementally. D05 storage is the latest checkpoint with passing
-focused and full SQLite/MySQL suites. Resource services, complete authorization,
+The project is in **Development: identity and permission foundations**, with
+User-Spatie integration passing the owner-run focused and full SQLite/MySQL
+suites. D05 remains the latest schema increment. Resource services, complete authorization,
 reservation workflows and deployment readiness are not implied. The project
 leader is finishing the foundation before assigning independent feature work.
 
@@ -510,7 +510,10 @@ review. Do not bypass platform or advisory checks to install a replacement.
   package sources; no Artisan command was run. Generated/vendor files were
   handled by Composer or the framework, not hand-edited.
 
-`App\Models\User` still has no `HasRoles` trait. The installation added no roles,
+At installation, `App\Models\User` had no `HasRoles` trait. The later
+[User integration preparation](#c01cq-03-user-spatie-integration) adds it, with
+focused and full SQLite/MySQL verification recorded below.
+The installation added no roles,
 grants, seed data, new routes, policy callbacks or administrative accounts. At
 installation, AD-06 and AD-07 were pending. The later AD-07 section records the
 deletion restriction; installation alone does not implement CICS authorization.
@@ -653,9 +656,10 @@ this record.
 To withdraw the test preparation, review only the profile, guard, unit-test and
 README edits and the new permission test file. The package migration itself
 stays unchanged. File restoration after a test run cannot restore erased database
-contents; only disposable data should ever be used here. The next checkpoint is
-reviewing and manually committing the cache safeguards, tests and documentation,
-then continuing the shared identity and authorization foundations.
+contents; only disposable data should ever be used here. The next checkpoint
+at that time was reviewing and manually committing the cache safeguards, tests
+and documentation, then continuing the shared identity and authorization
+foundations. The current preparation is linked at the top of this README.
 
 ### CBSE evidence and recovery
 
@@ -744,8 +748,11 @@ dependencies, migrations, User traits, roles or administrative workflows are
 added. Denial happens before Eloquent deletion callbacks, avoiding logout on a
 restricted-delete failure and future permission-detachment side effects.
 This endpoint restriction is not a global prohibition on programmatic deletion.
-Reservation/audit record preservation and assigned-role integration need their
-own tests when those workflows are implemented. AD-06 remains pending.
+Reservation/audit record preservation still needs its own workflow tests.
+The later [User integration preparation](#c01cq-03-user-spatie-integration)
+adds assigned-grant preservation assertions to these deletion-denial cases;
+the owner-run focused SQLite/MySQL results below now cover those assertions.
+AD-06 remains pending.
 
 For a later authorized rerun after code changes, use the commands below from
 `C:\src\component-based-software-engineering\cics-reservation`, reviewing each
@@ -1630,6 +1637,191 @@ and regression qualification evidence for this increment. Command-service,
 authorization and concurrency qualification remain later work. Revisit extra
 indexes only when measured queries justify them, and service abstractions when
 actual command boundaries require them.
+
+## C01/CQ-03 User-Spatie integration
+
+**Prepared on 29 October 2026; owner-run focused and full SQLite/MySQL
+suites passed.** This bounded increment follows Design v0.6
+sections 13, 15 (CQ-03), 19 and 23, and supports US-01/02/26 without marking
+those stories complete. Earlier SDLC records and test evidence remain historical
+evidence; the results below qualify this bounded integration and the exercised
+regressions. A separate SDLC documentation checkpoint remains to be recorded.
+
+[User](app/Models/User.php) now uses the installed Spatie Permission 8.3.0
+(MIT) HasRoles trait alongside HasFactory and Notifiable. The existing web
+session guard, name/email/password fillable allowlist, casts and hidden fields
+are preserved. No dependency, migration, configuration, production grant,
+administrator account or administrative endpoint is added.
+
+The normal call path is Laravel Gate or User::can() to the package's permission
+check, using direct grants or permissions inherited from roles. Trusted code
+uses Role/Permission APIs for assignment and revocation. These APIs do not
+authorize their caller or create CICS audit events, receipts or revision changes;
+future command services must enforce those requirements before exposing writes.
+
+[UserPermissionIntegrationTest](tests/Feature/Auth/UserPermissionIntegrationTest.php)
+adds ten package-integration cases: no implicit grants; direct and role-inherited
+web permissions; actor/ability isolation; mixed-guard rejection without partial
+writes; direct, role and role-permission revocation using refreshed readers;
+no implicit admin-role bypass; and a distinct synthetic Gate action whose
+denying callback must execute despite a raw permission grant. The synthetic
+action is qualification of Gate composition, not an implemented resource policy.
+
+[RegistrationTest](tests/Feature/Auth/RegistrationTest.php) retains normal
+registration and checks pending, unverified, unprivileged persisted defaults.
+One new forged-input case supplies existing role/permission references and
+protected identity values; registration must still create an ordinary account.
+[ProfileTest](tests/Feature/ProfileTest.php) extends the existing correct,
+wrong and missing-password deletion-denial cases with a role-derived permission
+and a separate direct grant. The fresh account, session and both grant types
+must survive the 403. This targets the package's Eloquent deleting hooks,
+which would otherwise detach grants before the final user deletion.
+
+**Engineering and remaining boundary:** reuse the existing package and tables;
+no additional service abstraction or dependency is needed. Permission checks
+can load grant relationships, so avoid repeated fresh-model loading in future
+loops and measure actual query workloads when policies are introduced. A loaded
+User is not current authority after another writer revokes access. These tests
+refresh readers and do not prove transaction locking or concurrent revocation.
+
+Keep application policy-action names distinct from raw package permission
+names: Spatie's Gate::before callback can short-circuit a same-named policy.
+Future resource policies must check current permission, active applicable
+scope, kind, owner/state and independent-actor rules. No blanket administrator
+allow callback, wildcard permission or role-only fallback is added. AD-06,
+MustVerifyEmail activation, eligibility/affiliation administration, D05 command
+lifecycle, audited D21/D23 replay and real concurrency remain pending.
+
+For CBSE, this is CQ-03 component reuse through the installed package's public
+User/Role/Permission and Laravel Gate APIs. Spatie 8.3.0 and Laravel 13.33.0
+versions match the lockfile and installed metadata; both are MIT. Existing
+package source and schema are unchanged. Static checks and the owner-run
+focused package/HTTP tests provide bounded integration qualification.
+The owner-run full suites below provide the exercised regression evidence.
+Substantive Breeze registration/verification adaptation remains a later C01
+increment; this change does not claim new white-box adaptation of those flows.
+
+**Assistant static verification on 29 October 2026: passed.** The exact commands
+were:
+
+~~~powershell
+php -l app/Models/User.php
+php -l tests/Feature/Auth/UserPermissionIntegrationTest.php
+php -l tests/Feature/Auth/RegistrationTest.php
+php -l tests/Feature/ProfileTest.php
+php vendor/bin/pint --test --cache-file=../tmp/c01-cq03-user-spatie-pint-20261029.cache app/Models/User.php tests/Feature/Auth/UserPermissionIntegrationTest.php tests/Feature/Auth/RegistrationTest.php tests/Feature/ProfileTest.php
+~~~
+
+Each exited 0. The explicit-file Pint check writes only its cache outside the
+application repository. No Git, application bootstrap, migrations or database
+tests were run by the assistant. D05's passing totals do not qualify this change.
+
+**Owner-supplied focused results recorded on 29 October 2026:**
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 21 | 0 | 159 | 42.99 s | 0 |
+| MySQL | 21 | 0 | 159 | 42.21 s | 0 |
+
+Both supplied outputs list all ten UserPermissionIntegrationTest cases,
+three RegistrationTest cases and eight ProfileTest cases. No failure, warning
+or skip is shown. These results cover the package grant/deny behavior,
+refreshed-state revocation, synthetic Gate composition, forged registration
+and role-bearing self-deletion denial described above. They do not establish
+resource policies, AD-06, audited commands or real concurrent revocation.
+
+The displayed commands match the focused one-liners below. These are owner-run
+results; the assistant did not rerun them. Durations describe individual runs,
+not performance benchmarks. The recording date is not an independently
+attested execution timestamp, and no tested Git revision was supplied.
+
+**Owner-supplied full regression results recorded on 29 October 2026:**
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 166 | 12 | 1,935 | 13.04 s | 0 |
+| MySQL | 178 | 0 | 2,028 | 97.73 s | 0 |
+
+Both full outputs list the same 178 cases across 19 groups and retain all
+167 case names from D05. Eleven cases are added: ten package-integration cases
+and one forged-registration case. Existing registration and profile cases
+also gain assertions. Case-name continuity does not establish unchanged source;
+the focused cases are included in the full totals, not additional unique coverage.
+
+SQLite's twelve MySQL-only skips are unchanged: two each for affiliations,
+audit events, command receipts and resources; one each for permissions, staff
+scopes, user affiliations and user identity. Every corresponding case passes
+in MySQL. SQLite WARN headings match the groups containing these expected
+skips. Neither output shows a failure or unexpected diagnostic.
+
+The two supplied attachments select the full profiles shown below and each
+ends with exit code 0. They establish owner-run evidence for this increment,
+including authentication, profile, test-environment guards and preceding
+database foundations. They do not establish AD-06, resource authorization,
+audited command services, concurrent requests, UAT or deployment readiness.
+Durations are individual observations; no execution timestamp or tested Git
+revision was supplied. The assistant reviewed the output without rerunning tests.
+
+Manual verification runs in PowerShell from
+C:\src\component-based-software-engineering\cics-reservation. Follow
+[TESTING.md](TESTING.md) first: confirm disposable test data, the intended
+profile, uncached configuration and no concurrent runs. MySQL must use the
+dedicated local cics_reservation_testing database and cics_laan_test account.
+RefreshDatabase can recreate tables; selected test paths do not protect other
+data in that database. Never point these commands at retained data.
+
+The focused commands below identify the reported runs and remain available
+for relevant later reruns. No focused rerun is needed solely to record these
+results. For a later rerun, start with SQLite:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Auth/UserPermissionIntegrationTest.php tests/Feature/Auth/RegistrationTest.php tests/Feature/ProfileTest.php; $LASTEXITCODE
+~~~
+
+Expected after successful execution: 21 passing cases, no intentional skips,
+exit 0. Review the output before focused MySQL:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Auth/UserPermissionIntegrationTest.php tests/Feature/Auth/RegistrationTest.php tests/Feature/ProfileTest.php; $LASTEXITCODE
+~~~
+
+Both focused and full profiles have now passed in the owner-supplied output.
+No rerun is needed solely for this documentation update. The following commands
+identify the reported full runs and remain available after relevant changes
+to the shared User model or its callers. Run SQLite first and stop on any
+failure or unexpected warning:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+~~~
+
+Review that result before starting:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+~~~
+
+Expected: no failures and exit 0; the existing MySQL-only skips remain
+intentional on SQLite. Record actual totals, assertions, duration, warnings,
+exit code and manually identified tested revision/uncommitted state. The
+$LASTEXITCODE expression displays the preceding process result; it is not an
+additional test or an automatic stop-on-failure mechanism.
+
+For source review, run this separate read-only one-liner:
+
+~~~powershell
+git status --short; git diff --check; git diff --stat; git diff -- app/Models/User.php tests/Feature/Auth/RegistrationTest.php tests/Feature/ProfileTest.php README.md CONTRIBUTING.md
+~~~
+
+Expected scope: those five modified files and the new integration test. Open
+the new test explicitly because ordinary git diff omits untracked contents.
+Review the staged diff after selective staging. All Git work remains manual.
+
+This source-only increment has no schema rollback. If it is withdrawn before
+dependent features use it, remove the reviewed model integration, tests and
+documentation through a manual change without altering existing tables or
+grants. Source restoration cannot recover data erased by a misdirected test
+run; retain failed output and follow TESTING.md recovery guidance.
 
 ## Team workflow
 

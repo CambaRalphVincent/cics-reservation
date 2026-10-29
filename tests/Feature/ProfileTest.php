@@ -2,6 +2,8 @@
 
 use App\Models\User;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -60,6 +62,15 @@ test('self-service deletion is denied without changing the account or session', 
         'identity_revision' => 4,
         'email_revision' => 2,
     ]);
+    $rolePermission = Permission::create(['name' => 'eligibility.manage', 'guard_name' => 'web']);
+    $directPermission = Permission::create(['name' => 'resource.manage', 'guard_name' => 'web']);
+    $role = Role::create(['name' => 'profile.fixture', 'guard_name' => 'web']);
+    $role->givePermissionTo($rolePermission);
+    $user->assignRole($role);
+    $user->givePermissionTo($directPermission);
+    $this->assertTrue($user->can($rolePermission->name));
+    $this->assertTrue($user->can($directPermission->name));
+
     $before = $user->fresh()->getRawOriginal();
     $token = Str::random(40);
 
@@ -78,6 +89,10 @@ test('self-service deletion is denied without changing the account or session', 
     $stored = $user->fresh();
     $this->assertNotNull($stored);
     $this->assertSame($before, $stored->getRawOriginal());
+    $this->assertSame([$role->id], $stored->roles()->get()->modelKeys());
+    $this->assertSame([$directPermission->id], $stored->permissions()->get()->modelKeys());
+    $this->assertTrue($stored->can($rolePermission->name));
+    $this->assertTrue($stored->can($directPermission->name));
 })->with([
     'correct password' => [['password' => 'password']],
     'wrong password' => [['password' => 'wrong-password']],
