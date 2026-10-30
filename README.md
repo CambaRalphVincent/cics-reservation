@@ -1912,8 +1912,10 @@ identifies exact application files, prior tests, Breeze 2.4.2 stubs and license.
 The owner supplied clean baseline commit
 538257d9025f2318be56280ea820e9e49eb542e2 before edits. Earlier SDLC documents and
 test evidence are unchanged. The focused and full results below qualify this
-bounded implementation and its exercised regressions. A separate SDLC
-documentation checkpoint has not yet been recorded.
+bounded implementation and its exercised regressions. The
+[30 October SDLC checkpoint](../DOCUMENTS.md#c01-ad06-documentation-checkpoint-on-30-october-2026)
+records Development and Verification v1.5, preserving earlier documents, the
+source baseline and both failed and passing test evidence.
 
 ### Focused and full verification and limits
 
