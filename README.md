@@ -8,17 +8,21 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [C01/CQ-03 User-Spatie integration](#c01cq-03-user-spatie-integration)
-is implemented; focused and full regression suites passed in the owner-supplied
-SQLite and MySQL runs. [D05 staff scope storage](#d05-staff-scope-storage) is the
+Current increment: [C01 AD-06 email lifecycle](#c01-ad-06-email-lifecycle)
+is implemented within the bounded self-service scope; owner-run focused and
+full SQLite/MySQL suites passed. Browser verification and eligibility
+administration remain pending.
+
+[C01/CQ-03 User-Spatie integration](#c01cq-03-user-spatie-integration)
+is the preceding verified implementation checkpoint. [D05 staff scope storage](#d05-staff-scope-storage) is the
 preceding verified checkpoint. [D04 resource storage](#d04-resource-storage)
 and [D03 membership storage](#d03-membership-storage) record earlier checkpoints.
 [D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
 checkpoint.
 [D21 audit-history storage](#d21-audit-history-storage) records the earlier checkpoint.
 [AD-07 self-service deletion restriction](#ad-07-self-service-account-deletion)
-remains the latest account-behavior change. Earlier test reports describe
-the behavior at their respective checkpoints.
+records the earlier account-deletion safeguard and its preserved evidence.
+Earlier test reports describe behavior at their respective checkpoints.
 
 ## Start here
 
@@ -29,8 +33,8 @@ the behavior at their respective checkpoints.
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
 The project is in **Development: identity and permission foundations**, with
-User-Spatie integration passing the owner-run focused and full SQLite/MySQL
-suites. D05 remains the latest schema increment. Resource services, complete authorization,
+the bounded AD-06 email lifecycle passing the owner-run focused and full
+SQLite/MySQL suites. D05 remains the latest schema increment. Resource services, complete authorization,
 reservation workflows and deployment readiness are not implied. The project
 leader is finishing the foundation before assigning independent feature work.
 
@@ -1824,6 +1828,207 @@ dependent features use it, remove the reviewed model integration, tests and
 documentation through a manual change without altering existing tables or
 grants. Source restoration cannot recover data erased by a misdirected test
 run; retain failed output and follow TESTING.md recovery guidance.
+
+## C01 AD-06 email lifecycle
+
+Prepared on 30 October 2026 against Requirements v1.7 sections 6/10g and
+Design v0.6 sections 6, 8, 13, 15 and 19. **Owner-run focused SQLite and MySQL
+reruns and full regression suites passed; browser checks remain pending.**
+Earlier results above remain evidence for their recorded revisions, not this change.
+Eligibility administration, D23 replay and reservation submission remain
+separate work.
+
+User now implements Laravel's MustVerifyEmail contract. Registration creates
+an unverified, pending, unprivileged account and redirects to the verification
+notice. Authenticated unverified users can still correct their profile, resend
+verification and log out. The dashboard displays the current eligibility
+state after email verification; status text grants no reservation authority.
+
+Requests enter the existing registration/profile/verification controllers.
+Validated input reaches [IdentityService](app/Services/IdentityService.php),
+which locks and reloads the current user for profile and verification changes.
+It writes identity state and a D21 audit event in the same transaction. There
+is no new migration, dependency, privileged endpoint or D23 receipt engine.
+
+| Transition | State and revision behavior |
+|---|---|
+| Registration | Pending/unverified defaults, zero revisions and no grants. Account and `user.registered` audit commit together. |
+| Changed email | Clear verification and confirmation actor/time; confirmed becomes pending, pending stays pending, withdrawn stays withdrawn. Advance email_revision and identity_revision once. |
+| Name-only edit | Preserve verification, eligibility and email_revision; advance identity_revision so an older profile form cannot overwrite the edit. |
+| Entirely unchanged profile | No state, revision, audit or notification change. |
+| Current verification | Check signed email_revision and current email hash under the lock; set verification, advance identity_revision and append one audit event. Eligibility is unchanged. |
+| Current verified-link replay | Check link freshness first, then return without another event or revision. |
+
+Profile forms carry expected_identity_revision as a decimal string, retaining
+it alongside old editable input after validation errors. A stale form receives 409 and must be reloaded; protected identity/grant fields are
+not accepted as writable input. Existing trimming and lowercase validation
+remain consistent between registration and profile editing. No domain
+allowlist, bulk email backfill or new eligibility-evidence policy is introduced.
+
+The public VerifyEmail::createUrlUsing extension adds email_revision to the
+framework's temporary signed URL. Authentication, signature expiry and resend
+throttling remain. Missing/malformed/stale revisions, wrong users/hashes,
+tampered/expired links and old A-address links after A -> B -> A are rejected.
+Links do not use identity_revision: a fresh independent eligibility decision
+may advance identity_revision without invalidating the current email's link.
+Earlier links without email_revision must be replaced using resend.
+
+Revision arithmetic uses exact decimal strings, including MySQL unsigned
+BIGINT values above PHP_INT_MAX; exhaustion rejects the whole change. SQLite
+uses its smaller signed integer ceiling. Unknown/incoherent stored eligibility
+requires review instead of silent repair. D01 storage alone does not enforce
+these service invariants.
+
+Memberships, active/revoked staff scopes, grants and previous audit records
+are preserved. Reservation tables and submission consumers are not yet
+implemented, so preservation of real reservation workflows and both complete
+verification/administration orders remain integration obligations. Fixtures
+representing a prior eligibility decision do not implement administration.
+
+D21 snapshots include only relevant identity values and string revisions;
+passwords, tokens, signed links and request payloads are excluded. Event names
+are user.registered, user.profile_updated, user.email_changed and
+user.email_verified. The newly created account is both subject and actor for
+self-registration; this records an unverified account action, not a verified
+person, administrator decision or system event. This is the implementation
+choice under the design's general identity-audit requirement.
+
+Registered and verification notifications run after commit; Verified also
+fires after the verification transaction commits. [VerificationDelivery](app/Services/VerificationDelivery.php)
+reloads one recipient snapshot and handles only mail transport exceptions.
+A sanitized warning and visible resend message distinguish delivery failure
+from account-save failure. Other programming/database errors propagate.
+No transport exception payload, address, credential or signed link is logged
+by that handler. Registration is limited to six attempts per minute per IP;
+profile writes to six per minute per authenticated account. Existing verification
+and resend limits remain six per minute. These are local application controls,
+not proof of distributed abuse protection or durable/inbox delivery.
+
+Reuse evidence is CQ-01 Laravel transactions/authentication, CQ-02 substantive
+adaptation of Breeze-generated registration/profile/verification source, and
+the existing verification notification/public URL hook. Vendor source is
+unchanged. [The before-change source manifest](../archive/implementation-baseline-c01-ad06-2026-10-30/manifest.json)
+identifies exact application files, prior tests, Breeze 2.4.2 stubs and license.
+The owner supplied clean baseline commit
+538257d9025f2318be56280ea820e9e49eb542e2 before edits. Earlier SDLC documents and
+test evidence are unchanged. The focused and full results below qualify this
+bounded implementation and its exercised regressions. A separate SDLC
+documentation checkpoint has not yet been recorded.
+
+### Focused and full verification and limits
+
+Recorded on 30 October 2026 from owner-supplied output; the assistant did not
+execute these tests. Both latest runs list the same 101 cases in the same order.
+SQLite skips exactly the unsigned revision and MySQL row-lock cases described
+below; both pass on MySQL. No unexpected diagnostic appears in the passing
+output. WARN headings identify the two groups with intentional SQLite skips.
+
+| Latest focused run | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite rerun | 99 | 2 | 700 | 4.43 s | 0 |
+| MySQL rerun | 101 | 0 | 724 | 17.95 s | 0 |
+
+**Owner-supplied full regression results recorded on 30 October 2026:**
+
+| Full run | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 228 | 14 | 2,442 | 8.23 s | 0 |
+| MySQL | 242 | 0 | 2,559 | 107.21 s | 0 |
+
+Both full outputs list the same 242 cases in the same order across 21 groups.
+They retain all 178 C01/CQ-03 case labels and add 64. All 101 focused cases
+appear in the full suites and are not additional passes to sum with them.
+The earlier 12 SQLite skips remain, with the two AD-06 MySQL-only cases added.
+All 14 skipped cases pass on MySQL; SQLite WARN headings correspond exactly
+to groups containing skips. No failure or unexpected diagnostic appears in
+the full outputs, and the earlier view-cache errors did not recur.
+
+The SQLite attachment includes the earlier focused MySQL result before the
+full SQLite command; that prefix is not another full run. Neither full output
+independently attests a tested revision, execution timestamp or live database
+account/server identity. Results are owner-run evidence, not assistant execution.
+
+Earlier failed output remains relevant: the first supplied excerpt (its command
+and opening header were absent) reports 97 passes, 2 skips, 2 failures and 673
+assertions in 54.34 s, exit 1. Its failures occur while compiling verification
+mail templates during registration. The earlier complete MySQL output reports
+100 passes, 1 failure and 721 assertions in 63.84 s, exit 1; the failure occurs
+while rendering the profile view. All reported failures show Windows error 5,
+access denied, during replacement of a compiled Blade view file.
+
+The owner reports sequential runs with no other PHP process. Read-only inspection
+found no read-only file attribute or obvious deny ACL, and each failed temporary
+file matched its eventual compiled target byte-for-byte. No application source,
+test, cache or permission change was made by the assistant between those failed
+runs and the passing reruns. The intermittent filesystem failure's underlying
+cause is unconfirmed; do not erase the failures or claim a verified environment
+fix. If it recurs, retain the output and investigate the file lock before
+changing application behavior or weakening checks.
+
+These outputs contain exit codes but no execution timestamps or attested tested
+revision. The clean commit above identifies the before-change baseline, not
+the tested uncommitted implementation. Durations are observations, not benchmarks.
+
+[EmailVerificationTest](tests/Feature/Auth/EmailVerificationTest.php) exercises
+actual notification URLs, route enforcement, link rejection, replay and
+verification rollback. [EmailLifecycleTest](tests/Feature/Auth/EmailLifecycleTest.php)
+covers state transitions, stale forms, forged input, preserved relationships,
+exact/exhausted revisions, audit failure, notification timing and throttles.
+Registration/profile tests retain prior case names and add lifecycle assertions.
+
+[EmailLifecycleTransactionTest](tests/Feature/Database/EmailLifecycleTransactionTest.php)
+uses DatabaseMigrations, without the feature suite's wrapping transaction, to
+check physical commit/rollback and notification/event timing. Its MySQL case
+holds a user-row lock in a second connection to the same guarded test target,
+checks bounded writer timeout/rollback and recovery, and restores session
+settings. SQLite deliberately skips the row-lock case and the separate MySQL revision
+case crossing PHP_INT_MAX. This does not establish
+all successful concurrent interleavings or future administrator revocation races.
+
+The focused commands below identify the passing reruns; another focused rerun
+is not needed solely for this evidence update. For any later run, complete the
+[TESTING.md](TESTING.md) disposable-target checks. These
+commands can recreate all tables in the selected test database; use synthetic
+data only, the dedicated MySQL account, uncached configuration and one suite
+at a time. Do not use --parallel. From the application root, start with:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Auth tests/Feature/ProfileTest.php tests/Feature/Database/EmailLifecycleTransactionTest.php; $LASTEXITCODE
+~~~
+
+Review its output before running the MySQL profile:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Auth tests/Feature/ProfileTest.php tests/Feature/Database/EmailLifecycleTransactionTest.php; $LASTEXITCODE
+~~~
+
+Expected: no failures and exit 0; the two new MySQL-only cases are skipped on
+SQLite. Both focused and full profiles have now passed. The full commands below
+identify the reported runs and remain available for relevant later changes;
+no rerun is needed solely for this documentation update. Run them separately,
+reviewing SQLite before MySQL and stopping on an unexpected failure or warning:
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+~~~
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+~~~
+
+Record exact commands, timestamps, totals/assertions, skips/warnings, exit codes
+and the manually identified revision/uncommitted state. $LASTEXITCODE reports
+the preceding process result; it is not an extra test or a stop-on-failure guard.
+Manually check registration, pending/withdrawn status, profile correction,
+verification/resend and logout using synthetic identities and the approved
+local mail preview. Fakes do not establish browser behavior or inbox delivery.
+
+No schema rollback is needed. Restoring old handlers after this increment has
+been used would reintroduce the identity gaps and would not undo recorded
+identity/audit changes. Prefer a reviewed forward fix; do not decrement revisions,
+restore old verification/confirmation or delete audit history as recovery.
+Eligibility administration, affiliation validation, owner reservation rights,
+full concurrency, deployment and institutional policy confirmation remain open.
 
 ## Team workflow
 

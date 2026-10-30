@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -25,6 +26,7 @@ test('profile information can be updated', function () {
     $response = $this
         ->actingAs($user)
         ->patch('/profile', [
+            'expected_identity_revision' => (string) $user->fresh()->identity_revision,
             'name' => 'Test User',
             'email' => 'test@example.com',
         ]);
@@ -46,6 +48,7 @@ test('email verification status is unchanged when the email address is unchanged
     $response = $this
         ->actingAs($user)
         ->patch('/profile', [
+            'expected_identity_revision' => (string) $user->fresh()->identity_revision,
             'name' => 'Test User',
             'email' => $user->email,
         ]);
@@ -141,4 +144,34 @@ test('a guest cannot delete an account', function () {
     $stored = $user->fresh();
     $this->assertNotNull($stored);
     $this->assertSame($before, $stored->getRawOriginal());
+});
+
+test('a validation redirect keeps the old form revision until the user reloads', function () {
+    $user = User::factory()->create([
+        'name' => 'Original Name', 'email' => 'original@example.com', 'identity_revision' => 4,
+    ]);
+    $this->actingAs($user);
+    DB::table('users')->where('id', $user->id)->update([
+        'name' => 'Concurrent Name', 'email' => 'concurrent@example.com',
+        'email_verified_at' => null, 'identity_revision' => 5, 'email_revision' => 1,
+    ]);
+    $before = $user->fresh()->getRawOriginal();
+
+    $this->from('/profile')->patch('/profile', [
+        'name' => 'Old Form Name', 'email' => 'invalid', 'expected_identity_revision' => '4',
+    ])->assertRedirect('/profile')->assertSessionHasErrors('email');
+
+    // A new HTTP request loads the current user, while the form retains its old editable values.
+    $this->actingAs($user->fresh())->get('/profile')->assertOk()
+        ->assertSee('name="expected_identity_revision" value="4"', false)
+        ->assertSee('Old Form Name');
+    $this->patch('/profile', [
+        'name' => 'Old Form Name', 'email' => 'corrected@example.com', 'expected_identity_revision' => '4',
+    ])->assertConflict();
+
+    $this->assertSame($before, $user->fresh()->getRawOriginal());
+    $this->assertDatabaseCount('audit_events', 0);
+    $this->get('/profile')->assertOk()
+        ->assertSee('name="expected_identity_revision" value="5"', false)
+        ->assertSee('Concurrent Name');
 });

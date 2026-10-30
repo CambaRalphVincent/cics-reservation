@@ -9,6 +9,16 @@
         </p>
     </header>
 
+    <p class="mt-2 text-sm text-gray-600">
+        {{ __('Changing your email requires verification of the new address and a new administrator eligibility confirmation before new reservations. Existing records are retained.') }}
+    </p>
+
+    @if (session('verification_delivery_failed'))
+        <p class="mt-2 text-sm text-red-600" role="alert">
+            {{ __('Your changes were saved, but the verification email could not be sent. Please try resending it.') }}
+        </p>
+    @endif
+
     <form id="send-verification" method="post" action="{{ route('verification.send') }}">
         @csrf
     </form>
@@ -16,6 +26,12 @@
     <form method="post" action="{{ route('profile.update') }}" class="mt-6 space-y-6">
         @csrf
         @method('patch')
+        @php
+            // Keep the revision paired with old editable input after a validation redirect.
+            $expectedIdentityRevision = old('expected_identity_revision', (string) $user->identity_revision);
+        @endphp
+        <input type="hidden" name="expected_identity_revision" value="{{ is_string($expectedIdentityRevision) ? $expectedIdentityRevision : '' }}">
+        <x-input-error class="mt-2" :messages="$errors->get('expected_identity_revision')" />
 
         <div>
             <x-input-label for="name" :value="__('Name')" />

@@ -1,4 +1,7 @@
 <x-guest-layout>
+    <p class="mb-4 text-sm text-gray-600">
+        {{ __('Registration creates an account awaiting email verification and administrator eligibility confirmation. It does not grant staff privileges.') }}
+    </p>
     <form method="POST" action="{{ route('register') }}">
         @csrf
 

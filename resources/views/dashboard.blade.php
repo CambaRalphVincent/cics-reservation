@@ -9,7 +9,15 @@
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6 text-gray-900">
-                    {{ __("You're logged in!") }}
+                    @if (auth()->user()->eligibility_state === 'confirmed')
+                        {{ __('Your email is verified and your eligibility is confirmed.') }}
+                    @elseif (auth()->user()->eligibility_state === 'withdrawn')
+                        {{ __('Your eligibility is withdrawn. New reservations are unavailable. Existing records are retained.') }}
+                    @elseif (auth()->user()->eligibility_state === 'pending')
+                        {{ __('Your email is verified. Administrator eligibility confirmation is pending; email verification alone does not permit new reservations.') }}
+                    @else
+                        {{ __('Your account eligibility requires administrator review.') }}
+                    @endif
                 </div>
             </div>
         </div>
