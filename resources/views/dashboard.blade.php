@@ -26,6 +26,14 @@
                             </a>
                         </p>
                     @endif
+
+                    @if (app(\App\Services\AffiliationAccess::class)->allows(auth()->user()))
+                        <p class="mt-4">
+                            <a href="{{ route('affiliations.index') }}" class="text-sm underline text-indigo-700">
+                                {{ __('Manage affiliation catalog') }}
+                            </a>
+                        </p>
+                    @endif
                 </div>
             </div>
         </div>

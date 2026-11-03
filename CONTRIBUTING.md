@@ -9,12 +9,12 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 ## Before taking a task
 
 The leader is completing the shared foundation before distributing application
-work. C01 eligibility administration is the latest implementation checkpoint
-with owner-run passing focused and full SQLite/MySQL suites. The bounded C01
-AD-06 email lifecycle is the preceding checkpoint. D05 staff scope storage
-remains the latest schema increment. Affiliation and role/scope administration, reservation integration
-and browser acceptance remain pending. Earlier Windows view-cache failures
-remain recorded in README;
+work. D02 affiliation catalog administration and its additive revision migration
+have owner-supplied passing focused and full SQLite/MySQL results; README
+records the full SQLite summary-only evidence limit. C01 eligibility
+administration is the preceding implementation checkpoint, and D05 staff scope
+storage is the preceding schema checkpoint. D03 membership and role/scope
+administration, reservation integration and browser acceptance remain pending. Earlier Windows view-cache failures remain recorded in README;
 this does not mean reservation, approval, custody, or authorization workflows
 are ready. Read the current README before planning against a component.
 

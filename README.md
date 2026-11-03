@@ -8,14 +8,17 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [C01 eligibility administration](#c01-eligibility-administration)
-has owner-run passing focused and full SQLite/MySQL suites. Browser acceptance
-remains pending. [C01 AD-06 email lifecycle](#c01-ad-06-email-lifecycle) is the
-preceding verified implementation checkpoint.
+Current increment: [D02 affiliation catalog administration](#d02-affiliation-catalog-administration)
+has owner-supplied passing focused and full SQLite/MySQL results, with the
+full SQLite transcript limited to its summary and exit code. Browser acceptance
+remains pending. [C01 eligibility administration](#c01-eligibility-administration)
+is the preceding implementation checkpoint; [C01 AD-06 email lifecycle](#c01-ad-06-email-lifecycle)
+records an earlier checkpoint.
 
 [C01/CQ-03 User-Spatie integration](#c01cq-03-user-spatie-integration)
 records an earlier implementation checkpoint. [D05 staff scope storage](#d05-staff-scope-storage)
-remains the latest verified schema increment. [D04 resource storage](#d04-resource-storage)
+records the preceding verified schema checkpoint.
+[D04 resource storage](#d04-resource-storage)
 and [D03 membership storage](#d03-membership-storage) record earlier checkpoints.
 [D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
 checkpoint.
@@ -32,15 +35,19 @@ Earlier test reports describe behavior at their respective checkpoints.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: identity and permission foundations**. C01
-eligibility administration has owner-run passing focused and full SQLite/MySQL
-results; AD-06 is the preceding verified implementation. D05 remains the latest
-schema increment. Resource services, complete authorization, reservation
-workflows and deployment readiness are not implied. The project
+The project is in **Development: identity and permission foundations**. D02
+affiliation catalog administration and its additive revision migration passed
+owner-run focused verification and have supplied passing full-regression
+results, subject to the evidence limits recorded below. C01 eligibility
+administration and D05 remain the preceding implementation and schema
+checkpoints. Resource services, complete authorization, reservation workflows
+and deployment readiness are not implied. The project
 leader is finishing the foundation before assigning independent feature work.
 
-The owner last reported a clean `feature/database-foundations` branch after
-committing D04. Ask the leader which shared branch/revision to start from;
+The owner supplied clean status at `df303423fe6567fdd0d18a655fea7dcb3c8a468f`
+before this D02 catalog increment, following the eligibility SDLC checkpoint.
+The last reported branch was `feature/database-foundations`. Ask the leader
+which shared branch/revision to start from;
 do not assume these changes are already pushed or merged into `main`.
 
 The [shared Google Drive folder](https://drive.google.com/drive/folders/1hFwAeE_XLbAxbdQfMS6nmk-JuQGSkp0o?usp=sharing)
@@ -2252,3 +2259,245 @@ MySQL-specific behavior. Preserve actual counts, warnings, skips, profile and
 tested-revision information with future results. Browser acceptance must separately check
 navigation, validation/reload behavior, changed-state conflicts and real CSRF
 rejection. Initial privileged account provisioning remains separately authorized.
+
+## D02 affiliation catalog administration
+
+Prepared on 3 November 2026 against owner-supplied clean baseline
+`df303423fe6567fdd0d18a655fea7dcb3c8a468f`
+(`Link C01 eligibility SDLC documentation checkpoint`). This is the catalog
+part of C01/US-26 AC1 under Requirements v1.7 and Design v0.6 sections 6, 8,
+13 and 19. D03 membership commands and role/scope administration remain
+separate. Full US-26, T26 letter snapshots and reservation consumers are not
+completed by this increment. Earlier records and test evidence are preserved;
+a separate SDLC documentation checkpoint remains to be recorded after the
+implementation review and commit.
+
+The owner accepted four refinements after the design review: dedicated exact
+`affiliation.manage` authority; an additive catalog revision; a limited catalog
+lifecycle with immutable kind, retained identity, reasons and changed-state
+commands; and retained memberships on deactivation/reactivation, with an
+independent administrator required when activation would restore the actor's
+own confirmed membership. These are new accepted prototype choices, not rules
+silently inherited from D04 or eligibility administration. Institutional labels,
+signatories, evidence, domains and periodic rechecks remain unresolved.
+
+### Catalog and migration boundary
+
+[The additive revision migration](database/migrations/2026_11_03_000000_add_revision_to_affiliations_table.php)
+adds only `affiliations.revision`, with default zero for new and existing rows.
+MySQL uses unsigned BIGINT; SQLite uses INTEGER with a named nonnegative integer
+storage check. Existing D02 columns, indexes and D03 references are retained.
+The original D02 migration is unchanged. The new migration passed the supplied
+disposable-profile migration tests; no application to a development or
+retained-data database is claimed.
+
+The catalog supports `organization` and `department`. Names and adviser/head
+text are trimmed, required and limited to 160 characters; the lowercase trimmed
+normalized name is derived by the service and checked for length independently.
+Internal whitespace is not collapsed. Existing `(kind, normalized_name)`
+uniqueness applies to active and inactive entries. MySQL's inherited
+`utf8mb4_unicode_ci` comparison and SQLite's differing binary comparison remain;
+this increment does not change collation or normalize historical rows silently.
+Renaming releases the old current key; there is no historical-name alias table.
+
+| Action | Result |
+|---|---|
+| Create | Inactive affiliation, server-assigned ID and revision 0; kind fixed thereafter |
+| Edit details | Change name and/or adviser/head, retaining kind, ID and activation state; revision advances once |
+| Activate or deactivate | Change only activation state plus revision; preserve memberships and identity state |
+| New-key unchanged command | 409, without state, audit or receipt changes |
+| Matching authorized retry | Return the historical saved result without another effect |
+
+No delete, merge, membership-confirmation or grant endpoint is exposed. An
+inactive affiliation remains reserved under its current name. Reactivation uses
+the same ID and retains earlier confirmations; an owned, confirmed, unwithdrawn
+membership can satisfy the active-parent condition again, subject to future
+submission checks. The actor cannot activate or replay activation while holding
+such a membership. An unconfirmed or withdrawn membership does not trigger that
+restriction. Another authorized administrator may act. Deactivation and detail
+editing do not withdraw memberships or alter requester eligibility.
+
+### Entry points and transaction behavior
+
+The dashboard links authorized actors to **Affiliation catalog**. The
+[controller](app/Http/Controllers/AffiliationController.php) exposes
+`GET /admin/affiliations`, `GET /admin/affiliations/create`, `POST /admin/affiliations`,
+and `GET`/`POST /admin/affiliations/{affiliation}`. Lists use 20-row cursor pages
+and active/inactive filters. Authentication, verified email, CSRF and per-actor
+limits apply: 60 reads and 6 writes per minute, including retries. Privileged
+account and permission provisioning remain separate manual work; no default
+account, credential or grant is created.
+
+[AffiliationAccess](app/Services/AffiliationAccess.php) requires exact current
+`affiliation.manage` authority through a direct grant or web role. The actor's
+requester eligibility is independent. An admin-named role, eligibility.manage
+or college-wide read permission is insufficient. The small
+[CurrentAdministrativeAccess](app/Services/CurrentAdministrativeAccess.php)
+reader extracts the previously implemented current-grant checks; EligibilityAccess
+retains its original public contract and dedicated ability. Callers choose fixed
+server-side abilities, never a permission name from request input. Exact name,
+guard and morph-type checks, cache bypass and fail-closed teams/wildcard behavior
+are preserved. Runtime role definitions remain fixed; future assignment writers
+must lock the affected user first.
+
+[AffiliationCatalogRequest](app/Http/Requests/AffiliationCatalogRequest.php)
+and [AffiliationService](app/Services/AffiliationService.php) validate separately.
+Client-supplied IDs, normalized names, active flags and revisions cannot replace
+server-controlled fields. Change commands accept a canonical exact expected
+revision and lowercase UUID v4 key. The service independently trims text and
+requires a reason of at most 1,000 characters. Synthetic-only content is a usage
+rule, not an automated classifier of institutional evidence.
+
+Changes lock the actor, affiliation and, for activation, the actor's applicable
+membership in that order. Current permission reads follow the business-record
+locks. There is no D08 lock or member-wide identity update. Current authority
+and activation independence precede receipt replay; matching replay precedes
+stale-revision rejection. D23 operation `affiliation.catalog` scopes the key to
+the actor, with a fixed-order payload hash binding action, target, reviewed
+revision, permitted text and reason. A key reused for different input conflicts.
+A receipt describes the past command, not the catalog's current state.
+
+The catalog row, exact revision, one D21 event and one D23 receipt commit
+atomically with bounded transaction retries. Audit events are
+`affiliation.created`, `affiliation.updated`, `affiliation.activated` and
+`affiliation.deactivated`, with the administrator as actor and affiliation as
+subject. Snapshots contain only catalog fields; receipts contain ID, state,
+revision and event key. Credentials, arbitrary submitted fields and member
+identity details are excluded. Duplicate catalog names receive a specific
+validation error; unrelated storage errors propagate and roll back.
+
+Validation redirects retain the original key/revision with input scoped to the
+creation form or target affiliation, including errors raised by the service.
+A stale form requires explicit reload. Separate detail and activation forms
+avoid sending fields forbidden for the selected action. Blade escapes catalog
+text. The view explains reactivation consequences and distinguishes historical
+replay from current details; server enforcement remains authoritative.
+
+### Verification and engineering limits
+
+**Passed (owner-run focused verification, supplied 3 November 2026):** both
+commands below exercised the three new catalog suites and the existing
+eligibility feature/transaction and User-Spatie suites.
+
+| Profile | Result | Assertions | Duration | Exit |
+|---|---|---|---|---|
+| SQLite (`phpunit.xml`) | 198 passed, 16 skipped | 1,480 | 45.82s | 0 |
+| MySQL (`phpunit.mysql.xml`) | 214 passed, no skips | 1,792 | 68.34s | 0 |
+
+Neither run reports a failure. SQLite's three WARN suite headings correspond
+to intentional MySQL-only skips: one affiliation revision-range case, nine
+catalog transaction cases and six existing eligibility transaction cases.
+The MySQL run passed all of those cases. These results qualify the exercised
+behavior, including the shared permission reader's adjacent regressions; they
+do not replace full regression or browser acceptance.
+
+Source: owner-supplied pasted attachment
+`3fd323f6-dbb5-43c2-85fe-844c96188e0e/Pasted text.txt`, retained unchanged.
+SHA-256: `8c9c75c6b6910411b8eccade87f87bed32b60f1b55e8d5f490321a1f393eb864`.
+The transcript names both profiles and the six test paths and reports both exit
+codes; it does not identify a committed implementation revision. The clean
+pre-change baseline above remains the baseline, not a claim that it contains
+the tested implementation. No source/test change was needed after these runs.
+
+**Passed (owner-run full-regression results, supplied 3 November 2026):**
+
+| Profile | Result | Assertions | Duration | Exit |
+|---|---|---|---|---|
+| SQLite (owner-reported summary) | 416 passed, 30 skipped | 3,865 | 25.70s | 0 |
+| MySQL (`phpunit.mysql.xml`) | 446 passed, no skips | 4,294 | 167.42s | 0 |
+
+Source: owner-supplied pasted attachment
+`c7a40fad-a95b-4818-801a-1b560045cb1c/Pasted text.txt`, retained unchanged.
+SHA-256: `3f17ecfa161f24cf77c1ef9a801c4ce5bea60daf8aa67ad32eca75786e83783b`.
+The SQLite portion contains only its result summary, duration and exit code;
+its profile attribution follows the requested sequential full-suite run, and
+its command and individual pass/skip lines are not present. The supplied MySQL
+portion includes the full command, all 446 passing cases and exit code. Neither
+summary reports a failure; no warning or skipped case appears in the MySQL run.
+The full SQLite individual skip reasons cannot be audited from this attachment.
+Both summaries account for 446 cases. The earlier focused transcript independently
+records all 16 skips within the selected six-file scope.
+
+These owner-supplied results do not identify an execution-time source revision;
+test durations are observations, not performance benchmarks. No source/test
+change was needed after either focused or full results. The assistant did not
+execute these suites or independently inspect the live database.
+
+**Not run/reported for this increment:** browser/CSRF acceptance, migration
+application outside disposable tests and workload measurements. Earlier passing
+eligibility and AD-06 evidence retains its historical status.
+
+**Passed (assistant-run static checks):** PHP syntax for all 12 affected PHP
+files and explicit-file Pint validation, exit 0. The exact final command was:
+
+```powershell
+$laanD02PhpFiles = @('app/Services/CurrentAdministrativeAccess.php', 'app/Services/EligibilityAccess.php', 'app/Services/AffiliationAccess.php', 'app/Services/AffiliationService.php', 'app/Http/Controllers/AffiliationController.php', 'app/Http/Requests/AffiliationCatalogRequest.php', 'app/Providers/AppServiceProvider.php', 'routes/web.php', 'database/migrations/2026_11_03_000000_add_revision_to_affiliations_table.php', 'tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php', 'tests/Feature/Database/AffiliationRevisionMigrationTest.php', 'tests/Feature/Database/AffiliationCatalogTransactionTest.php'); foreach ($laanD02PhpFile in $laanD02PhpFiles) { php -l $laanD02PhpFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; php vendor/bin/pint --test @laanD02PhpFiles; exit $LASTEXITCODE
+```
+
+Read-only source inspection found no conflict markers or missing new-section
+links. Hash comparison against the preceding checkpoint preserved all 153
+protected earlier files and all three source evidence files. Among its 122
+application files, only the five planned existing integration/documentation
+files changed; README is recorded separately. This is file-preservation evidence,
+not a substitute for the owner's Git diff or runtime checks.
+
+The focused files are
+[AffiliationRevisionMigrationTest](tests/Feature/Database/AffiliationRevisionMigrationTest.php),
+[AffiliationCatalogAdministrationTest](tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php)
+and [AffiliationCatalogTransactionTest](tests/Feature/Database/AffiliationCatalogTransactionTest.php).
+The supplied runs exercise additive preservation, validation and authority,
+independent activation, exact/stale revisions, replay and payload conflicts,
+retained memberships, atomic failures, and bounded MySQL contention. Adjacent
+eligibility and User-Spatie tests passed in the same commands because the
+current-permission reader is now shared. Physical tests use DatabaseMigrations outside the feature
+transaction wrapper. Two-session scenarios are bounded evidence, not every
+schedule or a throughput benchmark.
+
+This is custom C01 logic composed with CQ-01 Laravel 13.33.0 and CQ-03 Spatie
+Permission 8.3.0, classified as Component Reuse. Their locked and installed
+versions are unchanged. No new package or vendor edit is added; earlier Breeze
+white-box evidence remains historical. Short transactions, existing unique/indexed lookups and cursor pages
+fit the classroom scope. Add indexes or more infrastructure only after measured
+workload or a new consumer demonstrates the need.
+
+Before any later database execution, confirm the disposable guarded target in
+[TESTING.md](TESTING.md). The test traits can recreate every table; run commands
+manually and sequentially from the application root. These owner-run passing
+focused commands are retained for reproducibility; no routine repeat is needed
+without a source change or new concern:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php tests/Feature/Database/AffiliationRevisionMigrationTest.php tests/Feature/Database/AffiliationCatalogTransactionTest.php tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Database/EligibilityAdministrationTransactionTest.php tests/Feature/Auth/UserPermissionIntegrationTest.php; $LASTEXITCODE
+```
+
+The same focused scope passed on MySQL:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php tests/Feature/Database/AffiliationRevisionMigrationTest.php tests/Feature/Database/AffiliationCatalogTransactionTest.php tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Database/EligibilityAdministrationTransactionTest.php tests/Feature/Auth/UserPermissionIntegrationTest.php; $LASTEXITCODE
+```
+
+The full-regression commands requested after focused verification are retained
+below. The supplied results above cover that follow-up; no routine rerun is
+needed for this documentation update. Future runs remain manual and sequential:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+```
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+```
+
+The supplied full summaries report no failures and exit 0. Preserve complete
+commands, counts and diagnostics, including any failure, with future evidence;
+stop and diagnose before the next dependent step if a run fails. Browser
+acceptance must separately check navigation, error recovery, reactivation
+warnings and actual CSRF rejection.
+
+The migration's down method removes only revision, retaining catalog and
+membership rows, but loses revision lineage. Reapply starts counters at zero;
+it is not safe recovery for retained command receipts or stale forms. Prefer a
+reviewed forward fix for retained data, preserve audit/receipt history, and
+coordinate application/schema compatibility. No rollback or destructive
+application-database command is proposed here. D03 membership administration,
+role/scope work, reservation consumers, UAT and deployment remain separate.
