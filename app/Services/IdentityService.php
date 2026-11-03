@@ -7,6 +7,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -25,7 +26,7 @@ class IdentityService
 
             $user->refresh();
             // Self-registration identifies the new account, not a verified person or system actor.
-            $this->audit($user, 'user.registered', null);
+            $this->audit($user, $user, 'user.registered', null);
 
             return $user;
         }, 3);
@@ -71,7 +72,7 @@ class IdentityService
                 $this->rejectDuplicateEmail($exception);
             }
 
-            $this->audit($user, $emailChanged ? 'user.email_changed' : 'user.profile_updated', $before);
+            $this->audit($user, $user, $emailChanged ? 'user.email_changed' : 'user.profile_updated', $before);
 
             return $user;
         }, 3);
@@ -100,11 +101,110 @@ class IdentityService
             $user->identity_revision = $this->nextRevision($user, 'identity_revision');
             $user->email_verified_at = $user->freshTimestamp();
             $user->save();
-            $this->audit($user, 'user.email_verified', $before);
+            $this->audit($user, $user, 'user.email_verified', $before);
 
             DB::afterCommit(static fn () => event(new Verified($user)));
 
             return $user;
+        }, 3);
+    }
+
+    /** @return array<string, array<int, string>> */
+    public static function eligibilityDecisionRules(): array
+    {
+        return [
+            'decision' => ['required', 'string', 'in:confirm,withdraw'],
+            'expected_identity_revision' => ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'],
+            'reason' => ['required', 'string', 'max:1000'],
+            'idempotency_key' => ['required', 'string', 'regex:/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/'],
+        ];
+    }
+
+    /** @return array{target_id: string, eligibility_state: string, identity_revision: string, event_key: string, replayed: bool} */
+    public function decideEligibility(
+        User $actor,
+        string $targetId,
+        string $decision,
+        string $expectedIdentityRevision,
+        string $reason,
+        string $idempotencyKey,
+    ): array {
+        $data = Validator::make([
+            'target_id' => $targetId,
+            'decision' => $decision,
+            'expected_identity_revision' => $expectedIdentityRevision,
+            'reason' => Str::trim($reason),
+            'idempotency_key' => $idempotencyKey,
+        ], [
+            'target_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,19}\z/'],
+            ...self::eligibilityDecisionRules(),
+        ])->validate();
+
+        // Fixed field order and string revisions define the canonical command payload.
+        $payloadHash = hash('sha256', json_encode([
+            'target_id' => $data['target_id'],
+            'decision' => $data['decision'],
+            'expected_identity_revision' => $data['expected_identity_revision'],
+            'reason' => $data['reason'],
+        ], JSON_THROW_ON_ERROR));
+        $actorId = (string) $actor->getKey();
+
+        return DB::transaction(function () use ($actorId, $targetId, $data, $payloadHash): array {
+            $ids = array_values(array_unique([$actorId, $targetId]));
+            // Decimal comparison avoids overflowing BIGINT IDs while fixing lock order.
+            usort($ids, static fn (string $a, string $b): int => (strlen($a) <=> strlen($b)) ?: strcmp($a, $b));
+            $users = [];
+            foreach ($ids as $id) {
+                $users[$id] = User::query()->whereKey($id)->lockForUpdate()->first();
+            }
+
+            $currentActor = $users[$actorId];
+            abort_unless($currentActor !== null && app(EligibilityAccess::class)->allows($currentActor, true), 403);
+            abort_if($actorId === $targetId, 403, 'Another authorized administrator must make this decision.');
+            $target = $users[$targetId];
+            abort_if($target === null, 404);
+
+            $receipt = DB::table('command_receipts')->where('actor_id', $actorId)
+                ->where('operation', 'eligibility.decide')->where('idempotency_key', $data['idempotency_key'])
+                ->lockForUpdate()->first();
+
+            if ($receipt !== null) {
+                abort_unless(hash_equals($receipt->payload_hash, $payloadHash), 409, 'This decision key was already used for different input. Reload the account.');
+
+                // A receipt describes a past decision, never the target's current eligibility.
+                return [...json_decode($receipt->result, true, 512, JSON_THROW_ON_ERROR), 'replayed' => true];
+            }
+
+            $this->assertCoherentIdentity($target);
+            abort_unless($data['expected_identity_revision'] === (string) $target->identity_revision,
+                409, 'The account changed. Reload it before deciding again.');
+            $nextState = $data['decision'] === 'confirm' ? 'confirmed' : 'withdrawn';
+            abort_if($target->eligibility_state === $nextState, 409, 'The account already has this eligibility state. Reload it before deciding again.');
+
+            $before = $this->snapshot($target);
+            $target->identity_revision = $this->nextRevision($target, 'identity_revision');
+            $target->eligibility_state = $nextState;
+            $target->eligibility_confirmed_by = $nextState === 'confirmed' ? $currentActor->getKey() : null;
+            $target->eligibility_confirmed_at = $nextState === 'confirmed' ? now()->utc()->format('Y-m-d H:i:s.u') : null;
+            $target->save();
+
+            $eventKey = $this->audit($currentActor, $target, 'user.eligibility_'.$nextState, $before, $data['reason']);
+            $result = [
+                'target_id' => (string) $target->getKey(),
+                'eligibility_state' => $nextState,
+                'identity_revision' => (string) $target->identity_revision,
+                'event_key' => $eventKey,
+            ];
+            DB::table('command_receipts')->insert([
+                'actor_id' => $actorId,
+                'operation' => 'eligibility.decide',
+                'idempotency_key' => $data['idempotency_key'],
+                'payload_hash' => $payloadHash,
+                'result' => json_encode($result, JSON_THROW_ON_ERROR),
+                'committed_at' => now()->utc()->format('Y-m-d H:i:s.u'),
+            ]);
+
+            return [...$result, 'replayed' => false];
         }, 3);
     }
 
@@ -175,18 +275,21 @@ class IdentityService
     }
 
     /** @param array<string, mixed>|null $before */
-    private function audit(User $user, string $event, ?array $before): void
+    private function audit(User $actor, User $user, string $event, ?array $before, ?string $reason = null): string
     {
+        $eventKey = (string) Str::uuid();
         DB::table('audit_events')->insert([
-            'event_key' => (string) Str::uuid(),
-            'actor_id' => $user->getKey(),
+            'event_key' => $eventKey,
+            'actor_id' => $actor->getKey(),
             'subject_type' => 'user',
             'subject_id' => $user->getKey(),
             'event_type' => $event,
             'before' => json_encode($before, JSON_THROW_ON_ERROR),
             'after' => json_encode($this->snapshot($user), JSON_THROW_ON_ERROR),
-            'reason' => null,
+            'reason' => $reason,
             'recorded_at' => now()->utc()->format('Y-m-d H:i:s.u'),
         ]);
+
+        return $eventKey;
     }
 }

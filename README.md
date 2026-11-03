@@ -8,14 +8,14 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [C01 AD-06 email lifecycle](#c01-ad-06-email-lifecycle)
-is implemented within the bounded self-service scope; owner-run focused and
-full SQLite/MySQL suites passed. Browser verification and eligibility
-administration remain pending.
+Current increment: [C01 eligibility administration](#c01-eligibility-administration)
+has owner-run passing focused and full SQLite/MySQL suites. Browser acceptance
+remains pending. [C01 AD-06 email lifecycle](#c01-ad-06-email-lifecycle) is the
+preceding verified implementation checkpoint.
 
 [C01/CQ-03 User-Spatie integration](#c01cq-03-user-spatie-integration)
-is the preceding verified implementation checkpoint. [D05 staff scope storage](#d05-staff-scope-storage) is the
-preceding verified checkpoint. [D04 resource storage](#d04-resource-storage)
+records an earlier implementation checkpoint. [D05 staff scope storage](#d05-staff-scope-storage)
+remains the latest verified schema increment. [D04 resource storage](#d04-resource-storage)
 and [D03 membership storage](#d03-membership-storage) record earlier checkpoints.
 [D23 command-receipt storage](#d23-command-receipt-storage) records an earlier
 checkpoint.
@@ -32,10 +32,11 @@ Earlier test reports describe behavior at their respective checkpoints.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: identity and permission foundations**, with
-the bounded AD-06 email lifecycle passing the owner-run focused and full
-SQLite/MySQL suites. D05 remains the latest schema increment. Resource services, complete authorization,
-reservation workflows and deployment readiness are not implied. The project
+The project is in **Development: identity and permission foundations**. C01
+eligibility administration has owner-run passing focused and full SQLite/MySQL
+results; AD-06 is the preceding verified implementation. D05 remains the latest
+schema increment. Resource services, complete authorization, reservation
+workflows and deployment readiness are not implied. The project
 leader is finishing the foundation before assigning independent feature work.
 
 The owner last reported a clean `feature/database-foundations` branch after
@@ -2052,3 +2053,199 @@ folder holds SDLC documents; README records implemented and verified checkpoints
 | Vite manifest missing or unstyled page | Build assets with `npm run build`, or start the agreed Vite development process. |
 | Test environment guard refuses to start | Follow [TESTING.md](TESTING.md); correct the environment rather than bypassing the guard. |
 | GitHub `GH007` private-email rejection | Set the correct repository-local no-reply identity as described in CONTRIBUTING.md. Coordinate any existing-commit correction with the leader before rewriting history. |
+
+## C01 eligibility administration
+
+Prepared on 3 November 2026 against the owner-supplied clean baseline
+`19cf61ce8d287e23ea596c9d9f76f759eacf19bf`
+(`Link C01 AD-06 SDLC documentation checkpoint`). This is a bounded C01
+implementation for US-01 AC2/AC3, US-02 AC1, NFR-01/02/05 and Design v0.6
+sections 6, 8, 13 and 19. It does not complete those stories. Earlier SDLC
+documents, source baselines and test evidence retain their historical status.
+A separate SDLC documentation checkpoint follows runtime verification.
+
+The owner accepted three prototype refinements: require a short synthetic
+evidence/decision reason; reject a new command requesting the existing state;
+and require another authorized actor for withdrawal as well as confirmation.
+Institutional evidence requirements, accepted domains and periodic rechecks
+remain unresolved. No evidence upload or automatic eligibility decision is added.
+
+### Entry point and behavior
+
+An authorized account can open **Requester eligibility** from the dashboard.
+`GET /admin/eligibility` lists 20 accounts per cursor page, filtered by pending,
+confirmed or withdrawn state. A selected account has a review form at
+`GET /admin/eligibility/{user}`; `POST` to that path records the decision.
+The screen shows only the identity fields needed for that review.
+
+The actor must be authenticated, email-verified and currently hold the exact
+`eligibility.manage` permission through a direct grant or a web-guard role.
+The actor's own requester eligibility is separate. An administrator-named role
+or global read permission is insufficient. Both self-confirmation and
+self-withdrawal are denied. Reads are limited to 60 and decisions to 6 per
+minute per account. Existing web-session and CSRF protection remain in place.
+No privileged user, permission catalogue or default credential is provisioned;
+controlled setup remains a separate manual task before browser acceptance.
+
+| Decision | Accepted current states | Stored result |
+|---|---|---|
+| Confirm | pending, withdrawn | confirmed, with the acting administrator and UTC confirmation time |
+| Withdraw | pending, confirmed | withdrawn, with current confirmation actor/time cleared |
+| New-key same-state decision | confirmed for confirm; withdrawn for withdraw | 409; no state, audit or receipt change |
+
+The reason is trimmed and required, with a maximum of 1,000 characters. Only
+synthetic evidence belongs in this demonstration. The server controls the actor,
+timestamps and revisions. Each effective decision advances identity_revision
+exactly once and preserves email_revision and email verification. Confirmation
+and verification may finish in either order; a later email change still clears
+prior confirmation under AD-06. Stale forms return 409 rather than approving an
+identity the administrator has not reviewed. Incoherent stored identity and
+revision exhaustion also fail without changing records.
+
+### Current authority, atomicity and retries
+
+[EligibilityController](app/Http/Controllers/EligibilityController.php) and
+[EligibilityDecisionRequest](app/Http/Requests/EligibilityDecisionRequest.php)
+validate and authorize the HTTP boundary. The command in
+[IdentityService](app/Services/IdentityService.php) independently validates its
+input, locks actor/target users in ascending ID order, and rechecks current
+permission with [EligibilityAccess](app/Services/EligibilityAccess.php).
+The latter reads package-owned permission, role and assignment tables directly;
+it does not trust loaded relations, the permission cache or a Gate allow result.
+Canonical permission names, guard and User morph type are checked exactly even
+under MySQL's case-insensitive default collation. Shared locking reads of
+authority rows follow the user locks; identity-only commands do not need D08.
+
+Future assignment writers must lock the affected user first. Role definitions
+remain fixed during normal operation. Arbitrary package/database mutations
+outside this protocol and a future runtime role editor require separate review.
+Teams and wildcard permission configurations are not supported by this reader.
+The installed Laravel 13.33.0 and Spatie Permission 8.3.0 remain unchanged.
+This is custom C01 logic composed with CQ-01 and CQ-03; the existing Breeze
+adaptation/source evidence is preserved. No generic command framework is added.
+
+D23 uses operation `eligibility.decide`, the authenticated actor and a canonical
+lowercase UUID v4 key. A fixed-order payload hash binds the target, decision,
+expected identity revision and normalized reason. Current authorization is
+required before replay. Matching replay is checked before stale revision and
+adds no effect; changed input with the same key conflicts. A receipt describes
+a past decision, not the account's current eligibility. The screen reloads and
+labels current details separately. Validation redirects retain the original
+revision/key with that target's input; an explicit reload starts a new decision.
+
+Identity, one D21 event (`user.eligibility_confirmed` or
+`user.eligibility_withdrawn`) and one D23 receipt commit together. The audit
+records the administrator as actor and the affected user as subject, with
+allowlisted before/after identity values and the reason. The receipt stores only
+target ID, resulting state/revision and audit event key. Credentials, signed
+links and arbitrary submitted fields are excluded. Deadlock retries are bounded
+and reuse the same command input. Correct a mistaken decision through another
+authorized audited action; do not delete earlier audit/receipt history.
+
+No schema, dependency, affiliation, role/scope administration or mail workflow
+changes are included. Existing memberships, grants, scope rows and history are
+preserved. WD-04 owner access/cancellation remains a required later reservation
+integration: these routes and tables do not yet exist, so this checkpoint cannot
+claim that workflow passed. No blanket eligibility middleware is introduced.
+
+### Verification status and manual commands
+
+**Passed:** PHP syntax checks for all eight changed PHP files and explicit-file
+Pint verification (exit 0). Local review also checked task-file whitespace,
+conflict markers and the new section's seven local links. The exact final static
+command, run from the application root, was:
+
+```powershell
+$laanPhpFiles = @('app/Services/IdentityService.php', 'app/Services/EligibilityAccess.php', 'app/Http/Controllers/EligibilityController.php', 'app/Http/Requests/EligibilityDecisionRequest.php', 'app/Providers/AppServiceProvider.php', 'routes/web.php', 'tests/Feature/Auth/EligibilityAdministrationTest.php', 'tests/Feature/Database/EligibilityAdministrationTransactionTest.php'); foreach ($laanPhpFile in $laanPhpFiles) { php -l $laanPhpFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; php vendor/bin/pint --test @laanPhpFiles; $LASTEXITCODE
+```
+
+**Passed (owner-run focused tests):**
+
+| Profile | Passed | Skipped | Failed | Assertions | Duration | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| SQLite | 78 | 6 | 0 | 622 | 41.06 s | 0 |
+| MySQL | 84 | 0 | 0 | 733 | 41.34 s | 0 |
+
+The supplied output lists the same 84 cases in both profiles. SQLite's WARN
+heading corresponds to six explicit MySQL-only skips: unsigned revision
+boundaries, required user-lock waits, same-key replay from an older snapshot,
+a competing decision, a competing email change and current authority after
+revocation. All six passed on MySQL. These observations qualify the exercised
+behavior; durations are not performance benchmarks. Execution timestamps and
+an execution-time tested-revision attestation were not supplied. The clean
+commit above identifies the before-change baseline, not a tested implementation
+commit. The original supplied output remains preserved as attachment
+`78aa6ea5-83a2-4e46-b7ab-6071857afa57`.
+
+The owner also supplied task-scoped Git status and a diff check with no reported
+whitespace errors. Its six-file diff statistic covers tracked changes only;
+new controller, request, permission reader, views and tests remain untracked
+and need content review before staging.
+
+**Passed (owner-run full regression suites):**
+
+| Profile | Passed | Skipped | Failed | Assertions | Duration | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| SQLite | 306 | 20 | 0 | 3,064 | 24.40 s | 0 |
+| MySQL | 326 | 0 | 0 | 3,292 | 135.05 s | 0 |
+
+The full output preserves the same 326 displayed cases in both profiles. Its
+20 SQLite skips comprise the 14 earlier MySQL-only cases and six added for
+eligibility administration; all 20 passed on MySQL. The 84 focused cases are
+included in these full totals, so the counts must not be added together.
+No failing cases or unexpected warning are reported. The original full output
+remains preserved as attachment `45cf97b2-a031-4578-80bb-736ad5330f57`.
+As with the focused evidence, execution timestamps and an execution-time
+tested-revision attestation were not supplied. These runs qualify this bounded
+implementation and the exercised regressions, not a complete user story or
+institutional policy acceptance.
+
+**Not run/reported for this checkpoint:** browser/CSRF acceptance and workload
+measurements. The assistant ran static checks only; Git and all application/
+database execution remain owner-run. No source change was needed after the
+passing focused and full outputs. Formal SDLC checkpoint recording remains
+separate from this implementation README update.
+
+The focused suites are
+[EligibilityAdministrationTest](tests/Feature/Auth/EligibilityAdministrationTest.php)
+and [EligibilityAdministrationTransactionTest](tests/Feature/Database/EligibilityAdministrationTransactionTest.php).
+They cover access denials/current grants, coherent transitions, input and stale
+revision boundaries, authorized replay, AD-06 interaction, retained data, and
+atomic audit/receipt rollback. MySQL cases cover unsigned revision boundaries,
+held actor/target lock timeouts and successful committed interleavings against
+an older transaction snapshot. These are bounded two-session checks, not a
+simulation of simultaneous blocked workers or proof of every scheduling order.
+
+Follow [TESTING.md](TESTING.md), confirm disposable synthetic test data and the
+selected guarded profile, and run each command manually and sequentially from
+`C:\src\component-based-software-engineering\cics-reservation`. The tests may
+recreate all tables in the selected test database. Do not run another suite
+against it concurrently. Preserve sanitized failures as well as passing results.
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Database/EligibilityAdministrationTransactionTest.php; $LASTEXITCODE
+```
+
+After reviewing that result, run MySQL:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Database/EligibilityAdministrationTransactionTest.php; $LASTEXITCODE
+```
+
+The focused commands above and full regression commands below have passed in
+the owner-supplied runs. They are retained for reproducibility; no routine rerun
+is needed for recording these results. Run future regression checks sequentially:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+```
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+```
+
+The supplied runs have no failures, exit 0, and explicit SQLite skips only for
+MySQL-specific behavior. Preserve actual counts, warnings, skips, profile and
+tested-revision information with future results. Browser acceptance must separately check
+navigation, validation/reload behavior, changed-state conflicts and real CSRF
+rejection. Initial privileged account provisioning remains separately authorized.

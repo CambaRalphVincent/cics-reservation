@@ -18,6 +18,14 @@
                     @else
                         {{ __('Your account eligibility requires administrator review.') }}
                     @endif
+
+                    @if (app(\App\Services\EligibilityAccess::class)->allows(auth()->user()))
+                        <p class="mt-4">
+                            <a href="{{ route('eligibility.index') }}" class="text-sm underline text-indigo-700">
+                                {{ __('Review requester eligibility') }}
+                            </a>
+                        </p>
+                    @endif
                 </div>
             </div>
         </div>

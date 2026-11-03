@@ -9,11 +9,11 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 ## Before taking a task
 
 The leader is completing the shared foundation before distributing application
-work. The bounded C01 AD-06 email lifecycle is the latest checkpoint with
-owner-supplied passing focused and full SQLite/MySQL suites. C01/CQ-03
-User-Spatie integration is the preceding implementation checkpoint; D05 staff
-scope storage remains the latest schema increment. Browser checks and
-eligibility administration remain pending. Earlier Windows view-cache failures
+work. C01 eligibility administration is the latest implementation checkpoint
+with owner-run passing focused and full SQLite/MySQL suites. The bounded C01
+AD-06 email lifecycle is the preceding checkpoint. D05 staff scope storage
+remains the latest schema increment. Affiliation and role/scope administration, reservation integration
+and browser acceptance remain pending. Earlier Windows view-cache failures
 remain recorded in README;
 this does not mean reservation, approval, custody, or authorization workflows
 are ready. Read the current README before planning against a component.
