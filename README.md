@@ -2062,7 +2062,9 @@ Prepared on 3 November 2026 against the owner-supplied clean baseline
 implementation for US-01 AC2/AC3, US-02 AC1, NFR-01/02/05 and Design v0.6
 sections 6, 8, 13 and 19. It does not complete those stories. Earlier SDLC
 documents, source baselines and test evidence retain their historical status.
-A separate SDLC documentation checkpoint follows runtime verification.
+The [3 November SDLC checkpoint](../DOCUMENTS.md#c01-eligibility-documentation-checkpoint-on-3-november-2026)
+records Development and Verification v1.6, preserving earlier documents and
+test evidence.
 
 The owner accepted three prototype refinements: require a short synthetic
 evidence/decision reason; reject a new command requesting the existing state;
@@ -2203,8 +2205,9 @@ institutional policy acceptance.
 **Not run/reported for this checkpoint:** browser/CSRF acceptance and workload
 measurements. The assistant ran static checks only; Git and all application/
 database execution remain owner-run. No source change was needed after the
-passing focused and full outputs. Formal SDLC checkpoint recording remains
-separate from this implementation README update.
+passing focused and full outputs. The separate
+[SDLC checkpoint](../DOCUMENTS.md#c01-eligibility-documentation-checkpoint-on-3-november-2026)
+records these owner-run results and their limits.
 
 The focused suites are
 [EligibilityAdministrationTest](tests/Feature/Auth/EligibilityAdministrationTest.php)
