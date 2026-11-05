@@ -2,23 +2,38 @@
 
 namespace App\Providers;
 
+use App\Models\User;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        //
+        VerifyEmail::createUrlUsing(static fn (User $user): string => URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(config('auth.verification.expire', 60)),
+            [
+                'id' => $user->getKey(),
+                'hash' => sha1($user->getEmailForVerification()),
+                'email_revision' => (string) $user->email_revision,
+            ],
+        ));
+
+        RateLimiter::for('identity-registration', static fn (Request $request) => Limit::perMinute(6)->by('registration:'.$request->ip()));
+        RateLimiter::for('identity-profile', static fn (Request $request) => Limit::perMinute(6)->by('profile:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('eligibility-read', static fn (Request $request) => Limit::perMinute(60)->by('eligibility-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('eligibility-write', static fn (Request $request) => Limit::perMinute(6)->by('eligibility-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('affiliation-read', static fn (Request $request) => Limit::perMinute(60)->by('affiliation-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('affiliation-write', static fn (Request $request) => Limit::perMinute(6)->by('affiliation-write:'.$request->user()->getAuthIdentifier()));
     }
 }

@@ -1,0 +1,225 @@
+# Contributing to CICS Laan
+
+This guide is for teammates working on the classroom demonstration. Start with
+[README.md](README.md) for project status and setup, then use
+[TESTING.md](TESTING.md) for the test environments and manual checks.
+[AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
+tests remain human-run; an assistant may prepare changes and explain commands.
+
+## Before taking a task
+
+The leader is completing the shared foundation before distributing application
+work. D02 affiliation catalog administration and its additive revision migration
+have owner-supplied passing focused and full SQLite/MySQL results; README
+records the full SQLite summary-only evidence limit. C01 eligibility
+administration is the preceding implementation checkpoint, and D05 staff scope
+storage is the preceding schema checkpoint. D03 membership and role/scope
+administration, reservation integration and browser acceptance remain pending. Earlier Windows view-cache failures remain recorded in README;
+this does not mean reservation, approval, custody, or authorization workflows
+are ready. Read the current README before planning against a component.
+
+Agree on a small task with the leader before editing. Record the following in
+the team's task discussion or pull request:
+
+- One owner and reviewer; do not invent ownership for someone else.
+- The requirement, policy, or design identifier and observable acceptance criteria.
+- The starting branch/revision and intended pull-request target.
+- Expected files and component interfaces, plus dependencies on another task.
+- Checks needed, including negative cases, and documentation to update.
+
+The owner confirmed publishing `feature/database-foundations` to GitHub on
+3 November at `cf46f57a8751cd11fd58f7401d9d8807a80cb3a9`, with local and
+remote synchronized. Clean status at that implementation commit was reconfirmed
+on 5 November before the SDLC update. A merge into `main` has not been confirmed.
+The leader must identify the starting revision for teammates; do not assume a
+clone of `main` contains this foundation. Keep `main` runnable; use task branches
+and reviewed pull requests.
+If another task changes your interface or schema, resolve that dependency
+before proceeding.
+
+## Access to design and SDLC documents
+
+The user-supplied [shared project folder on Google Drive](https://drive.google.com/drive/folders/1hFwAeE_XLbAxbdQfMS6nmk-JuQGSkp0o?usp=sharing)
+is the team access point for the project documents. Its contents and access
+permissions have not been verified by this documentation change. If you cannot
+open it, request access from the project leader using your intended school
+account; do not change sharing to public to work around access problems.
+
+The leader's workspace also contains `DOCUMENTS.md` and numbered SDLC folders
+beside the application directory. They are outside this application repository
+and are not included when cloning it. Historical README links beginning with
+`../` refer to that enclosing workspace. A missing sibling file in a teammate's
+clone is an access/layout issue, not evidence that the design was removed.
+Ask the leader for the current document or the matching item in the shared
+folder. Use its current version; archived versions are reference history.
+
+Keep code changes traceable to the accepted requirements and design. If a task
+needs a policy change, record the decision with the leader before implementing
+it, then update the appropriate shared document as part of the authorized task.
+Do not maintain a second, conflicting requirements document in this repository.
+
+## Working in a branch
+
+Run commands yourself in PowerShell from your local `cics-reservation` folder.
+On the leader's laptop that is:
+
+```powershell
+Set-Location 'C:\src\component-based-software-engineering\cics-reservation'
+```
+
+Use your own clone path on another laptop. Before switching branches or editing:
+
+```powershell
+git status --short
+git branch --show-current
+```
+
+These commands only report local state. A blank first result means no tracked
+changes or visible untracked files; the second prints the branch name. Preserve
+any existing changes. If they overlap with the task, coordinate with their owner
+before changing them. Do not reset, clean, discard, or force checkout to get a
+clean state.
+
+Once the leader has confirmed a locally available starting branch or commit,
+replace both placeholders below and run:
+
+```powershell
+git switch -c feature/YOUR-TASK LEADER-CONFIRMED-BASE
+```
+
+This creates a local task branch and switches to it. Expected: Git reports the
+new branch. Verify with `git branch --show-current`. If the base is unavailable
+or Git reports conflicting local changes, stop and resolve the starting state
+with the leader; do not substitute `main` automatically. Any fetch, pull,
+checkout, rebase, merge, or conflict resolution is also a manual Git operation.
+
+Before a first commit, check your repository author identity yourself. If you
+use a private GitHub email, copy the exact no-reply address from your GitHub
+email settings rather than guessing it:
+
+```powershell
+git config user.name
+git config user.email
+```
+
+To change it for this clone only, replace the placeholders:
+
+```powershell
+git config user.name "YOUR DISPLAY NAME"
+git config user.email "YOUR EXACT GITHUB NO-REPLY ADDRESS"
+```
+
+The setters change local repository configuration, not existing commits. Rerun
+the two read commands to verify. Do not paste personal addresses into chat if
+you intend to keep them private. A rejected push does not authorize rewriting
+shared commits; consult the leader before changing existing history.
+
+## Boundaries and shared changes
+
+Follow the current Laravel structure: routes enter controllers and request
+validation; views present the interface; migrations define database storage.
+The accepted component design guides future service boundaries. A table or
+installed package alone does not implement its business workflow.
+
+- Coordinate edits to shared routes, configuration, migrations, test support,
+  and component contracts before two tasks change them simultaneously.
+- Do not edit a migration that has been shared or applied. Propose an additive
+  follow-up migration with data preservation, compatibility, and rollback
+  considerations. The leader approves schema changes before they are created.
+- Do not manually alter application tables in Workbench to bypass migration
+  history. Local database/account provisioning follows the setup guides.
+- Agree on new or upgraded dependencies first. Use the package manager after
+  approval; never hand-edit a lockfile or modify `vendor` or `node_modules`.
+- Enforce authorization, ownership, and input rules on the server. Disabling a
+  button is not an access check. Include the relevant denial and invalid-input
+  cases when behavior changes.
+- Keep credentials in ignored local settings. Share placeholders and synthetic
+  examples. Never commit `.env`, `.env.testing`, secrets, or confidential records.
+- Preserve SQLite coverage and the separate MySQL profile. Do not weaken the
+  test guard to make a failing environment or test pass.
+
+## Showing component reuse (CBSE)
+
+For a task that introduces or adapts a reused component, make its evidence easy
+to follow in the pull request and the relevant shared design/reuse record:
+
+1. **Qualification:** component and locked version, license, purpose, suitability,
+   compatibility, and known limits.
+2. **Adaptation:** project configuration or adapter changes, with reasons.
+3. **Composition:** the interface/call site and how project code uses the
+   component without bypassing CICS Laan policy.
+4. **Verification:** focused checks, integration/negative cases where relevant,
+   actual results, and what remains unverified.
+
+Use the reuse classification agreed in the project documentation. A commit
+that adds component reuse should identify it, for example
+`Add Spatie permission component (Component Reuse)`. Do not claim that package
+installation proves authorization, concurrency, or an end-to-end workflow.
+For ordinary application logic, explain the component boundary it belongs to;
+do not label every new class as third-party reuse.
+
+## Review, commit, and hand off
+
+Use [TESTING.md](TESTING.md) to choose and run the required checks manually.
+State **Passed**, **Failed**, or **Not run** truthfully. Include the exact command,
+profile, result totals, and the tested revision when available. Historical
+README results are evidence for their recorded checkpoint, not for a new change.
+Documentation-only changes need link/content review; they do not require
+rerunning database suites unless they change executable behavior or expose a
+specific unresolved concern.
+
+Before staging, run these read-only checks:
+
+```powershell
+git status --short
+git diff --check
+git diff --stat
+git diff
+```
+
+Expected: only intended paths, no whitespace errors, and a diff that matches the
+task. `git diff` does not show the contents of new untracked files; inspect each
+new file in the editor as well. Review output locally for secrets before sharing.
+
+Stage only the task's files. Replace the path placeholders with actual paths:
+
+```powershell
+git add -- 'PATH-TO-CHANGED-FILE' 'PATH-TO-NEW-FILE'
+git diff --staged --check
+git diff --staged --stat
+git diff --staged
+```
+
+`git add` changes the staging area. The remaining commands report staged
+content, including new files. Expected: exactly the reviewed files and no
+whitespace errors or secrets. If unrelated work is staged, do not commit;
+ask for a scoped correction that preserves its content. Avoid `git add .`.
+
+After review, replace the message and branch placeholders:
+
+```powershell
+git commit -m "Describe the single completed change"
+git status --short
+git push -u origin YOUR-TASK-BRANCH
+```
+
+The commit records the staged snapshot locally; a blank status afterward is
+expected only if no other work remains. Push publishes the branch to the
+configured remote, so confirm the destination and reviewed content first.
+Use the team's pull-request interface and the leader-confirmed target branch;
+do not merge your own change without the agreed review. Do not force-push.
+
+A pull-request description or handoff should contain:
+
+- The problem and observable result, linked to its requirement/design identifiers.
+- Files/components changed and the entry point or data flow a reviewer should inspect.
+- Actual verification results, unrun checks, and relevant security/regression risks.
+- Schema/dependency changes, setup steps, and recovery limits where applicable.
+- CBSE evidence for reuse work and any shared-document changes or pending access.
+
+A task is ready for review when its acceptance criteria are met, existing work
+is preserved, the diff contains only related changes, relevant checks have
+passed or their gaps are explicit, documentation is current, and the author can
+explain how the change works. The reviewer should be able to reproduce the
+reported checks using the repository guides without obtaining anyone else's
+private settings.

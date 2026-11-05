@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\IdentityService;
+use App\Services\VerificationDelivery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\View\View;
 
@@ -24,37 +27,30 @@ class ProfileController extends Controller
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, IdentityService $identity, VerificationDelivery $delivery): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $data = $request->validated();
+        $user = $identity->updateProfile(
+            $request->user(), $data['name'], $data['email'], $data['expected_identity_revision'],
+        );
+        Auth::setUser($user);
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
+        if ($user->wasChanged('email')) {
+            DB::afterCommit(function () use ($user, $request, $delivery): void {
+                if (! $delivery->send($user)) {
+                    $request->session()->flash('verification_delivery_failed', true);
+                }
+            });
         }
-
-        $request->user()->save();
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }
 
     /**
-     * Delete the user's account.
+     * Keep self-service deletion disabled until account-closure rules are defined.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(): never
     {
-        $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
-        ]);
-
-        $user = $request->user();
-
-        Auth::logout();
-
-        $user->delete();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return Redirect::to('/');
+        abort(403, 'Self-service account deletion is unavailable.');
     }
 }

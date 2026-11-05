@@ -1,11 +1,21 @@
 <x-guest-layout>
     <div class="mb-4 text-sm text-gray-600">
-        {{ __('Thanks for signing up! Before getting started, could you verify your email address by clicking on the link we just emailed to you? If you didn\'t receive the email, we will gladly send you another.') }}
+        {{ __('Verify your current email address using its verification link. You can request another link below or correct the address in your profile. Administrator eligibility confirmation is also required before new reservations.') }}
     </div>
+
+    @if (session('verification_delivery_failed'))
+        <div class="mb-4 text-sm text-red-600" role="alert">
+            {{ __('Your account was saved, but the verification email could not be sent. Please try resending it.') }}
+        </div>
+    @endif
+
+    <a href="{{ route('profile.edit') }}" class="underline text-sm text-gray-600 hover:text-gray-900">
+        {{ __('Correct my email address') }}
+    </a>
 
     @if (session('status') == 'verification-link-sent')
         <div class="mb-4 font-medium text-sm text-green-600">
-            {{ __('A new verification link has been sent to the email address you provided during registration.') }}
+            {{ __('A new verification link has been sent to your current email address.') }}
         </div>
     @endif
 

@@ -1,3 +1,35 @@
+# CICS Laan project instructions
+
+Read [AGENTS.md](AGENTS.md) before acting, then use [README.md](README.md),
+[CONTRIBUTING.md](CONTRIBUTING.md), and [TESTING.md](TESTING.md) for the current
+project state, collaboration workflow, and test setup.
+
+This project-owned section sits outside the generated Boost block below.
+If generated guidance conflicts, follow these project execution rules:
+
+- Git is always manual, even for status/diff or tools that invoke it indirectly.
+  Do not run Pint with `--dirty` or Git-diff-based selection.
+- Database tests, migrations, seeders, resets, and database setup are manual.
+  An instruction to prepare files does not authorize their execution.
+  Database-query/schema tools and Artisan/Tinker are not exceptions.
+- Use the explicit test profiles and guards described in TESTING.md. Do not run
+  automatic test retries, generic `composer test`, or database checks to satisfy
+  the generated testing instructions.
+- For authorized PHP edits, a focused static check may use
+  `php vendor/bin/pint --test path/to/file.php`; formatting changes require
+  authorized scope. This overrides the generated prohibition on check-only Pint.
+- Installing dependencies, scaffolding, building assets, regenerating Boost
+  guidance, or changing external systems requires the authorization described in
+  AGENTS.md. Boost is already installed; do not bootstrap it again.
+- Check resolved versions in lockfiles and installed metadata. `package.json`
+  contains version constraints, not necessarily the installed versions.
+- Preserve existing work and private environment files. Do not print credentials.
+  Report which checks were run, supplied by the developer, or left manual.
+
+The following framework guidance is generated. An approved Composer update can
+run `boost:update`; review any regenerated instruction files and retain this
+project policy. Do not assume the tool will preserve this preamble automatically.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
