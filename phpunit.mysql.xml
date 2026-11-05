@@ -32,7 +32,9 @@
         <env name="DB_SOCKET" value="" force="true"/>
         <env name="DB_CHARSET" value="utf8mb4" force="true"/>
         <env name="DB_COLLATION" value="utf8mb4_unicode_ci" force="true"/>
-        <env name="MAIL_MAILER" value="array"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <!-- Laravel also reads inherited values from $_SERVER before $_ENV. -->
+        <server name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

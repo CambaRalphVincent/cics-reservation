@@ -2,6 +2,7 @@
 
 use Illuminate\Config\Repository;
 use Illuminate\Foundation\Application;
+use Symfony\Component\Process\Process;
 use Tests\Support\TestEnvironment;
 
 afterEach(function () {
@@ -17,6 +18,10 @@ function testEnvironmentConfig(string $driver): Repository
             'stores' => ['array' => ['driver' => 'array']],
         ],
         'permission' => ['cache' => ['store' => 'default']],
+        'mail' => [
+            'default' => 'array',
+            'mailers' => ['array' => ['transport' => 'array']],
+        ],
         'database' => [
             'default' => $driver,
             'connections' => [
@@ -114,6 +119,72 @@ test('both PHPUnit profiles force array caching over inherited environment setti
     $this->assertSame('array', (string) $settings[0]['value']);
     $this->assertSame('true', (string) $settings[0]['force']);
 })->with(['phpunit.xml', 'phpunit.mysql.xml']);
+
+test('rejects external or unresolved mail settings without opening a transport', function (string $driver, string $key, mixed $value) {
+    $config = testEnvironmentConfig($driver);
+    $config->set($key, $value);
+
+    expect(fn () => TestEnvironment::assertSafeConfiguration($config, $driver))
+        ->toThrow(RuntimeException::class, 'Application tests require the array mailer and its array transport.');
+})->with(['sqlite', 'mysql'])->with([
+    'SMTP default' => ['mail.default', 'smtp'],
+    'sendmail default' => ['mail.default', 'sendmail'],
+    'log default' => ['mail.default', 'log'],
+    'missing default' => ['mail.default', null],
+    'array name mapped to an external transport' => ['mail.mailers.array.transport', 'smtp'],
+    'missing array transport' => ['mail.mailers.array.transport', null],
+]);
+
+test('both PHPUnit profiles override inherited mail settings before Laravel resolves its mail configuration', function (string $profile) {
+    // Exercise the installed PHPUnit loader in a child: its other profile settings must not leak into this test process.
+    $script = <<<'PHP'
+    require $argv[1].'/vendor/autoload.php';
+
+    $_ENV['MAIL_MAILER'] = $_SERVER['MAIL_MAILER'] = getenv('MAIL_MAILER');
+    $inherited = Illuminate\Support\Env::get('MAIL_MAILER');
+    $configuration = (new PHPUnit\TextUI\XmlConfiguration\Loader)->load($argv[2]);
+    (new PHPUnit\TextUI\Configuration\PhpHandler)->handle($configuration->php());
+    $mail = require $argv[1].'/config/mail.php';
+
+    echo json_encode([
+        'inherited' => $inherited,
+        'process' => getenv('MAIL_MAILER'),
+        'environment' => $_ENV['MAIL_MAILER'],
+        'server' => $_SERVER['MAIL_MAILER'],
+        'mailer' => $mail['default'],
+        'transport' => $mail['mailers']['array']['transport'],
+    ], JSON_THROW_ON_ERROR);
+    PHP;
+
+    $root = dirname(__DIR__, 2);
+    $process = new Process(
+        [PHP_BINARY, '-r', $script, $root, $root.'/'.$profile],
+        $root,
+        ['MAIL_MAILER' => 'synthetic-external-mailer'],
+    );
+    $process->mustRun();
+
+    $this->assertSame([
+        'inherited' => 'synthetic-external-mailer',
+        'process' => 'array',
+        'environment' => 'array',
+        'server' => 'array',
+        'mailer' => 'array',
+        'transport' => 'array',
+    ], json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR));
+})->with(['phpunit.xml', 'phpunit.mysql.xml']);
+
+test('mail configuration errors do not reveal configured values', function (string $key) {
+    $config = testEnvironmentConfig('sqlite');
+    $config->set($key, 'synthetic-private-mail-value');
+
+    try {
+        TestEnvironment::assertSafeConfiguration($config, 'sqlite');
+        $this->fail('Unsafe mail configuration was accepted.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->not->toContain('synthetic-private-mail-value');
+    }
+})->with(['mail.default', 'mail.mailers.array.transport']);
 
 test('cache configuration errors do not reveal store values', function () {
     $config = testEnvironmentConfig('sqlite');

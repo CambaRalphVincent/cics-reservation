@@ -15,7 +15,7 @@ PowerShell commands from your own application root: the directory containing
 |---|---|---|
 | `phpunit.xml` | SQLite `:memory:` | Default functional and schema checks |
 | `phpunit.mysql.xml` | MySQL at `127.0.0.1:3306`, database `cics_reservation_testing`, account `cics_laan_test` | MySQL storage, collation, JSON and constraint behavior |
-| `tests/Unit/TestEnvironmentTest.php` | None | Synthetic configuration and mock-application checks |
+| `tests/Unit/TestEnvironmentTest.php` | None | Synthetic configuration, isolated profile-loading and mock-application checks |
 
 Both application-test profiles require the private `.env.testing` file.
 They do not fall back to the development `.env`. SQLite stays the default;
@@ -229,9 +229,14 @@ php vendor/bin/pest --configuration=phpunit.xml tests/Unit/TestEnvironmentTest.p
 ```
 
 Expected: no PHP syntax errors, Pint passes, and the synthetic unit tests pass.
-The unit tests use mock applications rather than booting Laravel. The runner
-may write local cache files. For other changes, select their actual files;
-do not use Git-dependent Pint flags such as `--dirty` or `--diff`.
+The unit tests use mock applications rather than booting Laravel. Mail-profile
+regressions also use isolated PHP processes to load each real PHPUnit profile
+with a synthetic inherited mailer and resolve the mail configuration. They do
+not load private environment files, boot Laravel or open a database/mail transport.
+These checks exercise the installed PHPUnit configuration loader; review them
+after a runner upgrade. The runner may write local cache files. For other
+changes, select their actual files; do not use Git-dependent Pint flags such as
+`--dirty` or `--diff`.
 
 **Before each database run**, confirm the selected profile, the dedicated local
 MySQL account if applicable, disposable test data, uncached configuration,
@@ -293,6 +298,14 @@ profiles force `CACHE_STORE=array`. These checks prevent permission
 migration cache invalidation from reaching a persistent shared cache during
 normal test bootstrap.
 
+Both profiles force `MAIL_MAILER=array` and set the matching PHP server variable,
+because Laravel checks `$_SERVER` before `$_ENV`. The guard also requires
+`mail.default=array` and `mail.mailers.array.transport=array` before providers
+boot, rejecting missing settings or an array name mapped to another transport.
+Profile tests fake notifications and assert expected sends; mail-delivery tests
+retain their explicit fakes. Do not test this safeguard using real SMTP settings
+or credentials: the isolated regression uses a synthetic mailer name.
+
 The guard complements restricted MySQL grants. It does not constrain arbitrary
 Artisan commands, later configuration changes, deliberate additional database
 connections, or tests that bypass this base class. Parallel test databases and
@@ -306,7 +319,7 @@ override against Laravel's parent method after framework upgrades.
 | Missing PHP driver | Check your active PHP installation and enable the appropriate extension; do not change the selected database just to pass. |
 | Missing `.env.testing` | Follow the guarded copy and private-key steps above. |
 | Cached configuration rejected | Review the cache path and intended local application first. Then manually run `php artisan config:clear`, which boots the application and deletes its configuration-cache file. Verify the reviewed cache file is gone before retrying. |
-| Profile, target or cache guard rejected | Compare the public templates and your inherited/local settings privately. Preserve the guard and correct the configuration. |
+| Profile, target, cache or mail guard rejected | Compare the public templates and your inherited/local settings privately. Preserve the guard and correct the configuration. |
 | MySQL access denied | Verify the Workbench test connection and its grants. Do not use root in the test profile or widen grants to all databases. |
 | Dotenv parsing error | Fix quoting privately; redact values from any shared error. |
 | Interrupted or failed migration test | Preserve sanitized failure output and inspect the disposable database state before rerunning. Do not assume teardown restored it. |

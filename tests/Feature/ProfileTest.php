@@ -1,10 +1,16 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+
+beforeEach(function () {
+    Notification::fake();
+});
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -40,6 +46,8 @@ test('profile information can be updated', function () {
     $this->assertSame('Test User', $user->name);
     $this->assertSame('test@example.com', $user->email);
     $this->assertNull($user->email_verified_at);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+    Notification::assertCount(1);
 });
 
 test('email verification status is unchanged when the email address is unchanged', function () {
@@ -58,6 +66,7 @@ test('email verification status is unchanged when the email address is unchanged
         ->assertRedirect('/profile');
 
     $this->assertNotNull($user->refresh()->email_verified_at);
+    Notification::assertNothingSent();
 });
 
 test('self-service deletion is denied without changing the account or session', function (array $payload) {
@@ -171,6 +180,7 @@ test('a validation redirect keeps the old form revision until the user reloads',
 
     $this->assertSame($before, $user->fresh()->getRawOriginal());
     $this->assertDatabaseCount('audit_events', 0);
+    Notification::assertNothingSent();
     $this->get('/profile')->assertOk()
         ->assertSee('name="expected_identity_revision" value="5"', false)
         ->assertSee('Concurrent Name');

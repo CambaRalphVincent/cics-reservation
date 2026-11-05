@@ -33,6 +33,11 @@ final class TestEnvironment
             throw new RuntimeException('Application tests require array caching for both Laravel and permissions.');
         }
 
+        if ($config->get('mail.default') !== 'array'
+            || $config->get('mail.mailers.array.transport') !== 'array') {
+            throw new RuntimeException('Application tests require the array mailer and its array transport.');
+        }
+
         $connection = $config->get("database.connections.{$name}", []);
 
         if (($connection['driver'] ?? null) !== $name

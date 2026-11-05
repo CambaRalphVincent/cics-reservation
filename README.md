@@ -26,6 +26,10 @@ checkpoint.
 [AD-07 self-service deletion restriction](#ad-07-self-service-account-deletion)
 records the earlier account-deletion safeguard and its preserved evidence.
 Earlier test reports describe behavior at their respective checkpoints.
+The later [P2 test mail isolation fix](#p2-test-mail-isolation) has passed static,
+synthetic unit and owner-run focused/full SQLite/MySQL checks, with the missing
+opening of the full SQLite transcript noted below. The D02 totals below remain
+historical results; final review of the mail-isolation diff is pending.
 
 ## Start here
 
@@ -2506,3 +2510,123 @@ reviewed forward fix for retained data, preserve audit/receipt history, and
 coordinate application/schema compatibility. No rollback or destructive
 application-database command is proposed here. D03 membership administration,
 role/scope work, reservation consumers, UAT and deployment remain separate.
+
+## P2 test mail isolation
+
+Prepared on 5 November 2026 after reviewing branch commit
+`885bfe8ff48da90362dc981433aff4e074b504ca`. The review found that an inherited
+mailer could survive the test profiles and reach verification delivery from
+the profile-update test.
+
+Both profiles now force the array mailer in environment and PHP server values.
+The pre-provider test guard rejects a non-array default or transport. Synthetic
+unit regressions exercise both actual profiles in isolated PHP processes,
+including Laravel's server-variable precedence, without loading private
+environment files, booting the application or opening a database/mail transport. Profile tests fake
+notifications and check one send for an email change and none for unchanged
+email or a rejected stale update.
+
+Only test profiles, test support, focused tests and documentation change.
+Application mail behavior, migrations and dependencies are unchanged.
+Earlier results and SDLC evidence remain historical; they do not verify this fix.
+**Passed (assistant, 5 November):** PHP syntax for the three changed PHP files,
+explicit-file Pint (exit 0), both XML profiles against the installed PHPUnit
+schema, and the synthetic guard suite: **68 passed, 112 assertions, exit 0**.
+The first restricted-runner attempt stopped before tests because PHP could not
+read the bootstrap file; the same unit command passed with normal file access.
+No application bootstrap, database access or mail transport was used.
+
+The executed PHP checks were:
+
+```powershell
+$laanP2PhpFiles = @('tests/Support/TestEnvironment.php', 'tests/Unit/TestEnvironmentTest.php', 'tests/Feature/ProfileTest.php'); foreach ($laanP2PhpFile in $laanP2PhpFiles) { php -l $laanP2PhpFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+```
+
+```powershell
+php vendor/bin/pint --test tests/Support/TestEnvironment.php tests/Unit/TestEnvironmentTest.php tests/Feature/ProfileTest.php
+```
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Unit/TestEnvironmentTest.php --do-not-record-test-run-history
+```
+
+**Passed (owner-run focused results, supplied 5 November 2026):**
+
+| Profile | Result | Assertions | Duration | Exit |
+|---|---|---|---|---|
+| SQLite (`phpunit.xml`) | 76 passed, 2 skipped | 619 | 48.08s | 0 |
+| MySQL (`phpunit.mysql.xml`) | 78 passed, no skips | 643 | 16.53s | 0 |
+
+Both commands cover the same five files. SQLite's two WARN groups reflect the
+expected skips for revisions above its signed INTEGER range and MySQL row-lock
+waiting/timeouts. Both cases pass on MySQL. No failed test or unexpected
+diagnostic appears in either supplied run.
+
+Source: owner-supplied pasted attachment
+`a94cab8a-9834-4f30-b895-1b641677a574/Pasted text.txt`, retained unchanged.
+SHA-256: `67158f0ef5d5c8ecc6e0a17acf3c6cae7e05541c4f3817c6aee8b48f8ffd8f81`.
+The transcript includes both complete commands, individual results, durations
+and exit codes. It does not identify an execution-time source revision; the
+reviewed commit above remains the pre-fix baseline. No source/test change was
+needed after these results. The assistant did not execute these application/
+database suites or independently inspect the live database.
+
+The owner-run focused commands are retained for reproducibility. They include
+profile notification expectations and adjacent AD-06 delivery/transaction
+regressions; no focused rerun is needed for this documentation update:
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml tests/Feature/ProfileTest.php tests/Feature/Auth/EmailLifecycleTest.php tests/Feature/Auth/EmailVerificationTest.php tests/Feature/Auth/RegistrationTest.php tests/Feature/Database/EmailLifecycleTransactionTest.php; $LASTEXITCODE
+```
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/ProfileTest.php tests/Feature/Auth/EmailLifecycleTest.php tests/Feature/Auth/EmailVerificationTest.php tests/Feature/Auth/RegistrationTest.php tests/Feature/Database/EmailLifecycleTransactionTest.php; $LASTEXITCODE
+```
+
+**Passed (owner-run full-regression results, supplied 5 November 2026):**
+
+| Profile | Result | Assertions | Duration | Exit |
+|---|---|---|---|---|
+| SQLite (opening transcript omitted) | 432 passed, 30 skipped | 3,897 | 20.47s | 0 |
+| MySQL (`phpunit.mysql.xml`) | 462 passed, no skips | 4,326 | 175.31s | 0 |
+
+Source: owner-supplied pasted attachment
+`5cd74ea2-1198-4397-bd5e-3f1d5eb38934/Pasted text.txt`, retained unchanged.
+SHA-256: `3cdd738f5c917bfad03e3123e72f4aea2e69aa61dfbc2c4e6d23c338896b9434`.
+The SQLite portion starts partway through the unit suite: its command and first
+35 passing case lines are absent. Its attribution follows the requested
+sequential full-suite run; 397 passing lines, all 30 skipped cases, the summary,
+duration and exit code remain visible. The MySQL portion includes its complete
+command and all 462 passing cases. Neither run identifies an execution-time
+source revision. Durations are observations, not performance benchmarks.
+
+All 30 SQLite skips match passing suite/test entries in MySQL. The 13 SQLite
+WARN groups reflect those skips; some displayed reasons are shortened by the
+terminal. No unexpected diagnostic appears in the supplied output, and MySQL
+has no warning or skip. Both summaries account for 462 cases. Earlier D02
+results remain historical evidence; these results cover the mail-isolation fix
+and the exercised regressions. No source/test change was needed afterward.
+
+The shared profiles and pre-provider guard affect all application tests, which
+justified these full runs after focused success. The requested full-suite
+commands below are retained for reproducibility; no routine rerun is needed
+for this documentation update. Future database execution remains manual and
+sequential against the disposable targets described in [TESTING.md](TESTING.md);
+the test traits can recreate tables.
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+```
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+```
+
+**Not run/reported for this fix:** final Git diff review, browser/CSRF acceptance
+and real inbox delivery. The assistant did not execute the application/database
+suites or inspect the live database. Git and database execution remain owner-run.
+
+Keep the pull request in draft pending final diff review and the owner's commit
+and push of this fix. Preserve complete commands and diagnostics with future
+evidence. These test-safety checks do not establish browser/CSRF acceptance or
+real inbox delivery; earlier evidence and its limits remain unchanged.
