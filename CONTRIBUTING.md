@@ -27,11 +27,13 @@ the team's task discussion or pull request:
 - Expected files and component interfaces, plus dependencies on another task.
 - Checks needed, including negative cases, and documentation to update.
 
-As of this documentation checkpoint, the owner reported working on
-`feature/database-foundations`. Publication of that branch and its merge into
-`main` have not been confirmed. The leader must identify a starting revision
-available to teammates. Do not assume a clone of `main` contains the current
-foundation. Keep `main` runnable; use task branches and reviewed pull requests.
+The owner confirmed publishing `feature/database-foundations` to GitHub on
+3 November at `cf46f57a8751cd11fd58f7401d9d8807a80cb3a9`, with local and
+remote synchronized. Clean status at that implementation commit was reconfirmed
+on 5 November before the SDLC update. A merge into `main` has not been confirmed.
+The leader must identify the starting revision for teammates; do not assume a
+clone of `main` contains this foundation. Keep `main` runnable; use task branches
+and reviewed pull requests.
 If another task changes your interface or schema, resolve that dependency
 before proceeding.
 

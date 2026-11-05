@@ -46,9 +46,13 @@ leader is finishing the foundation before assigning independent feature work.
 
 The owner supplied clean status at `df303423fe6567fdd0d18a655fea7dcb3c8a468f`
 before this D02 catalog increment, following the eligibility SDLC checkpoint.
-The last reported branch was `feature/database-foundations`. Ask the leader
-which shared branch/revision to start from;
-do not assume these changes are already pushed or merged into `main`.
+The owner confirmed publishing `feature/database-foundations` to
+[GitHub](https://github.com/CambaRalphVincent/cics-reservation/tree/feature/database-foundations)
+on 3 November, with local and remote at the same commit and a clean working tree.
+The implementation commit is `cf46f57a8751cd11fd58f7401d9d8807a80cb3a9`;
+the owner reconfirmed clean status at that commit on 5 November before the SDLC
+update. These are owner-supplied Git results. A merge into `main` has not been
+confirmed; teammates should use the leader-confirmed starting revision.
 
 The [shared Google Drive folder](https://drive.google.com/drive/folders/1hFwAeE_XLbAxbdQfMS6nmk-JuQGSkp0o?usp=sharing)
 is the team location supplied by the project leader for SDLC documents.
@@ -2269,8 +2273,9 @@ part of C01/US-26 AC1 under Requirements v1.7 and Design v0.6 sections 6, 8,
 13 and 19. D03 membership commands and role/scope administration remain
 separate. Full US-26, T26 letter snapshots and reservation consumers are not
 completed by this increment. Earlier records and test evidence are preserved;
-a separate SDLC documentation checkpoint remains to be recorded after the
-implementation review and commit.
+the [5 November SDLC checkpoint](../DOCUMENTS.md#d02-catalog-documentation-checkpoint-on-5-november-2026)
+records Development and Verification v1.7 and the dated requirement/design
+addenda, preserving earlier documents and test evidence.
 
 The owner accepted four refinements after the design review: dedicated exact
 `affiliation.manage` authority; an additive catalog revision; a limited catalog
