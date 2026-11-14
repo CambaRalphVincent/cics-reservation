@@ -14,7 +14,7 @@ class CurrentAdministrativeAccess
         $actor = $lock ? $actor : User::query()->whereKey($actor->getKey())->first();
 
         if ($actor === null || ! $actor->hasVerifiedEmail()
-            || ! in_array($ability, ['eligibility.manage', 'affiliation.manage'], true)
+            || ! in_array($ability, ['eligibility.manage', 'affiliation.manage', 'membership.manage'], true)
             || config('permission.teams') || config('permission.enable_wildcard_permission')) {
             return false;
         }

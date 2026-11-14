@@ -12,10 +12,17 @@ The leader is completing the shared foundation before distributing application
 work. D02 affiliation catalog administration and its additive revision migration
 have historical owner-supplied passing focused and full SQLite/MySQL results.
 The later P2 test-mail isolation fix also passed focused/full runs; README
-records both checkpoints and their distinct SQLite transcript limits. C01 eligibility
-administration is the preceding implementation checkpoint, and D05 staff scope
-storage is the preceding schema checkpoint. D03 membership and role/scope
-administration, reservation integration and browser acceptance remain pending. Earlier Windows view-cache failures remain recorded in README;
+records both checkpoints and their distinct SQLite transcript limits. C01
+eligibility administration and D05 staff scope storage record earlier
+implementation and schema checkpoints. D03 membership administration,
+including its screens and focused tests, is implemented on
+`feature/d03-membership-administration` from owner-confirmed clean baseline
+`cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517`. Its owner-supplied focused and full
+SQLite/MySQL results pass; README records the omitted SQLite full-run opening
+and the absence of execution-time source identification. Formal SDLC checkpoint
+recording and implementation Git review remain pending.
+Role/scope administration, reservation integration and browser acceptance
+remain pending. Earlier Windows view-cache failures remain recorded in README;
 this does not mean reservation, approval, custody, or authorization workflows
 are ready. Read the current README before planning against a component.
 

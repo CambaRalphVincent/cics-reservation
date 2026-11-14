@@ -35,5 +35,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('eligibility-write', static fn (Request $request) => Limit::perMinute(6)->by('eligibility-write:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('affiliation-read', static fn (Request $request) => Limit::perMinute(60)->by('affiliation-read:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('affiliation-write', static fn (Request $request) => Limit::perMinute(6)->by('affiliation-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('membership-read', static fn (Request $request) => Limit::perMinute(60)->by('membership-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('membership-write', static fn (Request $request) => Limit::perMinute(6)->by('membership-write:'.$request->user()->getAuthIdentifier()));
     }
 }

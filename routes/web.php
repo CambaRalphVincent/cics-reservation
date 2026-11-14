@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
+use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,6 +45,21 @@ Route::middleware(['auth', 'verified'])->prefix('admin/affiliations')->group(fun
     Route::post('/{affiliation}', [AffiliationController::class, 'update'])
         ->where('affiliation', '[1-9][0-9]{0,19}')
         ->middleware('throttle:affiliation-write')->name('affiliations.update');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('admin/memberships')->group(function () {
+    Route::get('/', [MembershipController::class, 'index'])
+        ->middleware('throttle:membership-read')->name('memberships.index');
+    Route::get('/create', [MembershipController::class, 'create'])
+        ->middleware('throttle:membership-read')->name('memberships.create');
+    Route::post('/', [MembershipController::class, 'store'])
+        ->middleware('throttle:membership-write')->name('memberships.store');
+    Route::get('/{membership}', [MembershipController::class, 'show'])
+        ->where('membership', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:membership-read')->name('memberships.show');
+    Route::post('/{membership}', [MembershipController::class, 'update'])
+        ->where('membership', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:membership-write')->name('memberships.update');
 });
 
 require __DIR__.'/auth.php';

@@ -34,6 +34,13 @@
                             </a>
                         </p>
                     @endif
+                    @if (app(\App\Services\MembershipAccess::class)->allows(auth()->user()))
+                        <p class="mt-4">
+                            <a href="{{ route('memberships.index') }}" class="text-sm underline text-indigo-700">
+                                {{ __('Manage memberships') }}
+                            </a>
+                        </p>
+                    @endif
                 </div>
             </div>
         </div>

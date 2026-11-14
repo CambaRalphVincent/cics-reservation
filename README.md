@@ -8,7 +8,12 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D02 affiliation catalog administration](#d02-affiliation-catalog-administration)
+Current increment: [D03 membership administration](#d03-membership-administration)
+is implemented with screens and owner-supplied passing focused and full
+SQLite/MySQL results. The full SQLite transcript omits its opening command and
+early results; the evidence limits are recorded below. Browser acceptance is
+pending; role/scope administration remains separate. The preceding
+[D02 affiliation catalog administration](#d02-affiliation-catalog-administration)
 has owner-supplied passing focused and full SQLite/MySQL results, with the
 full SQLite transcript limited to its summary and exit code. Browser acceptance
 remains pending. [C01 eligibility administration](#c01-eligibility-administration)
@@ -41,14 +46,21 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: identity and permission foundations**. D02
+The project is in **Development: identity and permission foundations**. D03
+membership administration has owner-supplied passing focused and full SQLite/
+MySQL results, with the full SQLite opening omitted. D02
 affiliation catalog administration and its additive revision migration passed
 owner-run focused verification and have supplied passing full-regression
 results, subject to the evidence limits recorded below. C01 eligibility
-administration and D05 remain the preceding implementation and schema
+administration and D05 record earlier implementation and schema
 checkpoints. Resource services, complete authorization, reservation workflows
 and deployment readiness are not implied. The project
 leader is finishing the foundation before assigning independent feature work.
+
+For the D03 increment, the owner supplied clean local `main` at
+`cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517` (PR #2 merge), then created
+`feature/d03-membership-administration`. These are owner-supplied Git results;
+the assistant did not run Git. Earlier publication history follows unchanged.
 
 The owner supplied clean status at `df303423fe6567fdd0d18a655fea7dcb3c8a468f`
 before this D02 catalog increment, following the eligibility SDLC checkpoint.
@@ -2657,3 +2669,212 @@ not establish a merge execution timestamp or the revision at test execution.
 No application, database or Git commands ran for this documentation update.
 The SDLC files remain outside the application repository. D03 membership
 administration is the next design review; role/scope work remains separate.
+
+## D03 membership administration
+
+**Implemented with owner-supplied passing focused and full SQLite/MySQL results
+received on 14 November 2026, subject to the evidence limits below.**
+This increment adds independent membership administration and three
+Blade screens against US-26, Requirements v1.7 section 6b, and Design v0.6
+sections 8, 13 and 19, including the D02 locking contract in section 25.
+It does not complete US-26, T26 letter snapshots, reservation-time membership
+checks, WD-04 owner rights, role/scope administration or deployment acceptance.
+No migration, dependency, permission provisioning or privileged account is added.
+The existing D03 storage and D02 catalog revision are reused.
+
+The owner accepted four refinements in the design review:
+
+- Use the exact `membership.manage` web permission, independently of
+  `affiliation.manage` and `eligibility.manage`. All self membership mutations
+  are denied. Another authorized administrator may create and confirm a target's
+  membership; a separate creator-versus-confirmer rule is not introduced.
+- Create pending memberships, confirm pending memberships, and withdraw open
+  pending or confirmed memberships. Creation/confirmation require an active
+  catalog entry; withdrawal remains possible after catalog deactivation.
+  Withdrawal preserves confirmation provenance. Rejoining creates a new pending
+  row with a new ID; withdrawn rows are never reopened or deleted.
+- Bind every command to the reviewed account and catalog revisions, and changes
+  to the exact membership ID. Advance the target's identity revision with each
+  actual mutation, and commit membership, D21 audit and D23 receipt together.
+  Matching retries require current authority and independence, then return
+  historical success without repeating the mutation.
+- Supply a pending/confirmed/withdrawn list, a bounded account/catalog selector,
+  and a detail/decision/history screen. Preserve failed validation input for its
+  exact review context, with an explicit fresh-review action. Require a short
+  synthetic decision reason; no evidence uploads or real personal records.
+
+The baseline is the owner-supplied clean `main` at
+`cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517`, followed by owner-created task branch
+`feature/d03-membership-administration`. Earlier SDLC reports, requirements,
+designs and test transcripts are preserved. The formal SDLC documentation
+checkpoint follows runtime verification and implementation review.
+
+### Execution flow and review boundaries
+
+The [membership routes](routes/web.php) require authenticated, verified actors
+and limit reads to 60/minute and writes to 6/minute per actor.
+[MembershipController](app/Http/Controllers/MembershipController.php) authorizes
+before reading accounts or membership details. The
+[request](app/Http/Requests/MembershipDecisionRequest.php) validates the command;
+[MembershipService](app/Services/MembershipService.php) repeats validation and
+authorization for direct callers. The dashboard link is convenience only.
+
+[MembershipAccess](app/Services/MembershipAccess.php) composes the existing
+[current permission reader](app/Services/CurrentAdministrativeAccess.php).
+Fresh reads check exact permission, guard and model identity through a direct
+grant or a web role. Loaded relations, cached grants, an admin-named role and
+blanket Gate callbacks do not bypass this boundary. Teams/wildcard modes fail
+closed. The actor must remain email-verified, but requester eligibility is
+independent. Targets may be unverified or have any coherent eligibility state;
+membership commands preserve email verification/revision, eligibility and its
+provenance, permissions, roles, scopes and catalog data.
+
+The service locks actor and target users in ascending decimal-ID order, then
+the affiliation and membership. A preliminary unlocked membership lookup only
+discovers immutable parent IDs; the locked row must still match the reviewed
+pair. Current authorization follows business-record lock waits. Future grant
+writers must lock affected users, and membership writers must use this same
+user/affiliation protocol. Runtime role-definition administration stays separate.
+This also preserves D02's independent catalog-activation check for an actor's
+own confirmed membership.
+
+Commands carry `expected_identity_revision`, `expected_affiliation_revision`
+and a canonical UUID-v4 idempotency key. Revisions and IDs remain decimal
+strings. A fresh key with stale revisions, unchanged state, an inactive parent
+for create/confirm, or an existing open pair conflicts with HTTP 409. Malformed
+input is a validation failure; missing authorized targets return 404; denied
+authority/self decisions return 403. Controlled membership fields cannot be
+submitted directly. The database's generated open marker and unique pair
+constraint remain a final duplicate guard.
+
+For a matching receipt, authorization/independence precede replay and replay
+precedes current revision/state checks. A different payload using the same key
+conflicts. The receipt records historical success; the redirect reloads current
+state. Actual writes increment the target identity revision exactly once and
+record `membership.created`, `membership.confirmed` or `membership.withdrawn`
+under D21 subject `user_affiliation` and D23 operation `membership.lifecycle`.
+An audit or receipt failure rolls back all writes. Unexpected storage exceptions
+propagate; only the known open-pair uniqueness conflict is translated.
+
+The [screens](resources/views/memberships) escape displayed values and use CSRF
+forms, explicit decisions and paginated history. Selectors/list/history use
+20-row cursor pages. There is no unbounded account dropdown. Failed validation
+retains reviewed IDs, revisions, reason and command key only for the matching
+context; stale reviews disable the decision until an explicit fresh review.
+The detail screen shows confirmation provenance and withdrawal time, without
+inventing creation timestamps or a withdrawn-by column absent from D03.
+
+**Efficiency and remaining risks:** indexed ID/pair reads and small paginated
+responses bound ordinary work and memory. State filters can still scan existing
+membership rows; measure representative data before adding filter indexes or
+search infrastructure. Transactions are short with at most three attempts;
+same-user or same-affiliation changes serialize. Identity revisions deliberately
+conflict with concurrent profile, eligibility or membership changes. Throughput
+has not been measured. Rollback of application code leaves retained D03/D21/D23
+history intact; do not use a destructive migration rollback to undo a decision.
+
+**Component reuse:** this composes installed Laravel 13.33.0 validation,
+transactions, routing, throttling and Blade with the existing Spatie Permission
+8.3.0 tables/current reader and the D03/D21/D23 foundations (MIT framework/package
+licenses). The domain service is application code. No vendor source, lockfile or
+package API is changed. Record this increment as Component Reuse in its commit.
+
+### Verification status and manual commands
+
+**Passed:** PHP syntax checks and explicit-file Pint checks for all nine changed
+PHP files (controller, request, service, access adapter, current reader, provider,
+routes and both new test files). The controller's initial Pint check reported
+import/operator formatting; formatting that file and repeating the check passed.
+The ten local links in this section resolve. Static peer review found and fixed
+failed-review expiry on ordinary refresh and Eloquent unsigned-ID hydration;
+regression assertions cover both. These checks do not establish runtime behavior.
+
+The executed static-check command, from the application root, was:
+
+```powershell
+$laanPhpFiles = @('app/Http/Controllers/MembershipController.php','app/Http/Requests/MembershipDecisionRequest.php','app/Services/MembershipService.php','app/Services/MembershipAccess.php','app/Services/CurrentAdministrativeAccess.php','app/Providers/AppServiceProvider.php','routes/web.php','tests/Feature/Affiliations/MembershipAdministrationTest.php','tests/Feature/Database/MembershipAdministrationTransactionTest.php'); foreach ($laanPhpFile in $laanPhpFiles) { php -l $laanPhpFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; php vendor/bin/pint --test @laanPhpFiles
+```
+
+**Passed (owner-run results supplied on 14 November 2026):**
+
+| Scope | Profile | Passed | Skipped | Assertions | Duration | Exit |
+|---|---|---:|---:|---:|---:|---:|
+| Focused membership and adjacent regressions | SQLite | 283 | 18 | 2,216 | 58.92s | 0 |
+| Focused membership and adjacent regressions | MySQL | 301 | 0 | 2,906 | 99.42s | 0 |
+| Full regression, opening omitted | SQLite | 524 | 39 | 4,780 | 31.49s | 0 |
+| Full regression | MySQL | 563 | 0 | 5,667 | 209.71s | 0 |
+
+Focused evidence: owner-supplied attachment
+`1b3ebe11-4196-4d2c-8b2f-31a3d5a44a26/Pasted text.txt`, retained unchanged.
+SHA-256: `74413ecab689c92b9a0a41f74a852224bb003b5af2bfc904f142b65b8e0b1079`.
+Both complete commands, all individual cases, summaries and exit codes are
+present. The selection contains 101 new D03 cases (84 HTTP and 17 transaction)
+and 200 adjacent catalog, eligibility and permission cases. All 18 SQLite skips
+match passing MySQL cases: nine D03 and nine existing D02 transaction cases.
+The two SQLite WARN groups reflect those expected skips.
+
+Full evidence: owner-supplied attachment
+`703d5541-9026-41e2-a40c-5ede798e0b37/Pasted text.txt`, retained unchanged.
+SHA-256: `e0757423defa1123ec8028425fa593ecc72358a5e7970ad5d950ae783b0d5826`.
+The SQLite portion starts partway through MembershipAdministrationTest: its
+command, opening and 236 reported passing case lines are absent. Attribution
+to the requested SQLite full run follows the sequential test request; 288
+passing lines, all 39 skipped cases, summary, duration and exit code are visible.
+The MySQL portion includes its complete command and all 563 passing cases.
+All 39 SQLite skips match passing MySQL cases. The 14 SQLite WARN groups reflect
+those skips; terminal output shortens some skip reasons. MySQL reports no skip
+or warning. No failure or unexpected diagnostic appears in the supplied output.
+
+The transcripts do not identify an execution-time commit or timestamp. These
+are owner-run checkpoint results, not an attestation of an identified final
+commit. Focused and full totals overlap; durations are observations, not workload
+benchmarks. No source/test fix was needed after these outputs. This follow-up
+updates README/CONTRIBUTING only; the assistant did not execute application/
+database tests or Git. Earlier documents and test evidence remain unchanged.
+
+**Not run/reported:** browser/real-CSRF acceptance, workload measurements and
+deployment checks. Formal SDLC checkpoint recording remains separate.
+The new [HTTP suite](tests/Feature/Affiliations/MembershipAdministrationTest.php)
+exercises lifecycle/history, independent authority, stale forms, validation,
+replay, protected fields, screens and throttling. The
+[transaction suite](tests/Feature/Database/MembershipAdministrationTransactionTest.php)
+exercises physical commit/rollback, audit/receipt faults, exact integer handling,
+lock waits, older transaction snapshots and D02 activation interleaving. Bounded
+interleavings do not prove every possible race or performance characteristics.
+
+The focused commands below are retained for reproducibility; no rerun is needed
+solely for this documentation update. Future runs remain **one at a time**, in
+PowerShell, after confirming the guarded disposable targets in
+[TESTING.md](TESTING.md). MySQL tests use
+`cics_reservation_testing` with the dedicated `cics_laan_test` account. Test
+traits can recreate all tables there. Do not use a live application database or
+run another suite concurrently. Keep the complete command, result and immediate
+exit code; `$LASTEXITCODE` reports the preceding test process's status.
+
+```powershell
+Set-Location 'C:\src\component-based-software-engineering\cics-reservation'; php vendor/bin/pest --configuration=phpunit.xml tests/Feature/Affiliations/MembershipAdministrationTest.php tests/Feature/Database/MembershipAdministrationTransactionTest.php tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php tests/Feature/Database/AffiliationCatalogTransactionTest.php tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Auth/UserPermissionIntegrationTest.php; $LASTEXITCODE
+```
+
+```powershell
+Set-Location 'C:\src\component-based-software-engineering\cics-reservation'; php vendor/bin/pest --configuration=phpunit.mysql.xml tests/Feature/Affiliations/MembershipAdministrationTest.php tests/Feature/Database/MembershipAdministrationTransactionTest.php tests/Feature/Affiliations/AffiliationCatalogAdministrationTest.php tests/Feature/Database/AffiliationCatalogTransactionTest.php tests/Feature/Auth/EligibilityAdministrationTest.php tests/Feature/Auth/UserPermissionIntegrationTest.php; $LASTEXITCODE
+```
+
+After focused success, the shared permission reader, routes, dashboard and
+identity-revision changes justified the full runs. The requested full commands
+are retained below. The SQLite command is reproduction guidance, not a recovered
+command from the incomplete transcript.
+
+```powershell
+Set-Location 'C:\src\component-based-software-engineering\cics-reservation'; php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
+```
+
+```powershell
+Set-Location 'C:\src\component-based-software-engineering\cics-reservation'; php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
+```
+
+Expected: exit 0, with explicit MySQL-only skips on SQLite. If a future run fails
+or is interrupted, preserve its output and confirm the disposable target before
+rerunning; do not bypass guards or reset an uncertain database. Browser acceptance
+still needs the authorized synthetic administrator setup and checks for keyboard/
+mobile use, validation redisplay, stale conflict recovery, confirmation/withdrawal/
+rejoin and CSRF rejection.
