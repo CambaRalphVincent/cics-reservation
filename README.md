@@ -29,7 +29,9 @@ Earlier test reports describe behavior at their respective checkpoints.
 The later [P2 test mail isolation fix](#p2-test-mail-isolation) has passed static,
 synthetic unit and owner-run focused/full SQLite/MySQL checks, with the missing
 opening of the full SQLite transcript noted below. The D02 totals below remain
-historical results; final review of the mail-isolation diff is pending.
+historical results. The fix was reviewed, committed and merged through PR #1;
+the [7 November documentation checkpoint](../DOCUMENTS.md#pr-1-merge-and-p2-documentation-checkpoint-on-7-november-2026)
+records the evidence and confirmed shared baseline.
 
 ## Start here
 
@@ -55,8 +57,13 @@ The owner confirmed publishing `feature/database-foundations` to
 on 3 November, with local and remote at the same commit and a clean working tree.
 The implementation commit is `cf46f57a8751cd11fd58f7401d9d8807a80cb3a9`;
 the owner reconfirmed clean status at that commit on 5 November before the SDLC
-update. These are owner-supplied Git results. A merge into `main` has not been
-confirmed; teammates should use the leader-confirmed starting revision.
+update. These describe the pre-merge publication history. On 7 November, owner
+Git output confirmed [PR #1](https://github.com/CambaRalphVincent/cics-reservation/pull/1)
+merged at `81fcb5c7475c71906715fc60455800a0f6261739`, with a successful local
+fast-forward, clean `main` and `0 0` tracking comparison. Fix commit
+`0d01fae046941f4fbf1d687ac7ffec98c49892c5` is included. Use the leader-confirmed
+starting revision for new task branches; this merge does not establish deployment
+or complete workflow acceptance.
 
 The [shared Google Drive folder](https://drive.google.com/drive/folders/1hFwAeE_XLbAxbdQfMS6nmk-JuQGSkp0o?usp=sharing)
 is the team location supplied by the project leader for SDLC documents.
@@ -2622,11 +2629,31 @@ php vendor/bin/pest --configuration=phpunit.xml; $LASTEXITCODE
 php vendor/bin/pest --configuration=phpunit.mysql.xml; $LASTEXITCODE
 ```
 
-**Not run/reported for this fix:** final Git diff review, browser/CSRF acceptance
-and real inbox delivery. The assistant did not execute the application/database
-suites or inspect the live database. Git and database execution remain owner-run.
+**Review and publication confirmed:** the reviewed and staged seven-file diff
+exports are byte-identical. The owner committed and pushed the fix as
+`0d01fae046941f4fbf1d687ac7ffec98c49892c5`. Owner output on 7 November confirms
+PR #1 merged at `81fcb5c7475c71906715fc60455800a0f6261739`, the fix is an ancestor,
+and local `main` is clean and synchronized with `origin/main` (`0 0`).
 
-Keep the pull request in draft pending final diff review and the owner's commit
-and push of this fix. Preserve complete commands and diagnostics with future
-evidence. These test-safety checks do not establish browser/CSRF acceptance or
-real inbox delivery; earlier evidence and its limits remain unchanged.
+**Not run/reported for this fix:** browser/CSRF acceptance and real inbox
+delivery. The assistant did not execute the application/database suites or
+inspect the live database. The captured GitHub `Checks: 0` is not CI success,
+and the merge does not attest reviewer approval. Git and database execution
+remain owner-run. Earlier evidence and its limits remain unchanged.
+
+## PR 1 merge and P2 documentation checkpoint
+
+The [7 November SDLC checkpoint](../DOCUMENTS.md#pr-1-merge-and-p2-documentation-checkpoint-on-7-november-2026)
+records Development and Verification v1.8, the merged source baseline and the
+P2 fix. It preserves both prior v1.7 reports, the previous index/integration
+notes and application README/CONTRIBUTING, along with all earlier test evidence.
+The [new evidence manifest](<../5 Testing & QA/evidence/pr1-p2-20261107/evidence-manifest.json>)
+links original focused/full and local synchronization attachments, identical
+reviewed/staged diffs, screenshots and separately labeled chat/check records.
+
+The baseline for this documentation update is the owner-supplied clean `main`
+at `81fcb5c7475c71906715fc60455800a0f6261739`. Confirmation on 7 November does
+not establish a merge execution timestamp or the revision at test execution.
+No application, database or Git commands ran for this documentation update.
+The SDLC files remain outside the application repository. D03 membership
+administration is the next design review; role/scope work remains separate.

@@ -10,8 +10,9 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 
 The leader is completing the shared foundation before distributing application
 work. D02 affiliation catalog administration and its additive revision migration
-have owner-supplied passing focused and full SQLite/MySQL results; README
-records the full SQLite summary-only evidence limit. C01 eligibility
+have historical owner-supplied passing focused and full SQLite/MySQL results.
+The later P2 test-mail isolation fix also passed focused/full runs; README
+records both checkpoints and their distinct SQLite transcript limits. C01 eligibility
 administration is the preceding implementation checkpoint, and D05 staff scope
 storage is the preceding schema checkpoint. D03 membership and role/scope
 administration, reservation integration and browser acceptance remain pending. Earlier Windows view-cache failures remain recorded in README;
@@ -30,10 +31,14 @@ the team's task discussion or pull request:
 The owner confirmed publishing `feature/database-foundations` to GitHub on
 3 November at `cf46f57a8751cd11fd58f7401d9d8807a80cb3a9`, with local and
 remote synchronized. Clean status at that implementation commit was reconfirmed
-on 5 November before the SDLC update. A merge into `main` has not been confirmed.
-The leader must identify the starting revision for teammates; do not assume a
-clone of `main` contains this foundation. Keep `main` runnable; use task branches
-and reviewed pull requests.
+on 5 November before the SDLC update. On 7 November, owner output confirmed
+[PR #1](https://github.com/CambaRalphVincent/cics-reservation/pull/1) merged at
+`81fcb5c7475c71906715fc60455800a0f6261739`, including P2 fix `0d01fae`, and local
+`main` fast-forwarded cleanly to `origin/main` with a `0 0` comparison. The
+[7 November SDLC checkpoint](../DOCUMENTS.md#pr-1-merge-and-p2-documentation-checkpoint-on-7-november-2026)
+records the preserved evidence. The leader must identify the starting revision
+for teammates; existing clones need synchronization. Keep `main` runnable; use
+task branches and reviewed pull requests.
 If another task changes your interface or schema, resolve that dependency
 before proceeding.
 
