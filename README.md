@@ -59,8 +59,10 @@ leader is finishing the foundation before assigning independent feature work.
 
 For the D03 increment, the owner supplied clean local `main` at
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517` (PR #2 merge), then created
-`feature/d03-membership-administration`. These are owner-supplied Git results;
-the assistant did not run Git. Earlier publication history follows unchanged.
+`feature/d03-membership-administration`. The owner confirmed implementation
+commit `80703b00f15694eb13aa045a66e7566cf9b05569` and clean status on 14 November.
+These are owner-supplied Git results; the assistant did not run Git. D03
+publication and merge remain unconfirmed. Earlier publication history follows unchanged.
 
 The owner supplied clean status at `df303423fe6567fdd0d18a655fea7dcb3c8a468f`
 before this D02 catalog increment, following the eligibility SDLC checkpoint.
@@ -2706,8 +2708,10 @@ The owner accepted four refinements in the design review:
 The baseline is the owner-supplied clean `main` at
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517`, followed by owner-created task branch
 `feature/d03-membership-administration`. Earlier SDLC reports, requirements,
-designs and test transcripts are preserved. The formal SDLC documentation
-checkpoint follows runtime verification and implementation review.
+designs and test transcripts are preserved. The
+[14 November SDLC checkpoint](../DOCUMENTS.md#d03-membership-documentation-checkpoint-on-14-november-2026)
+records Development and Verification v1.9 and dated Requirements v1.7/Design v0.6
+addenda, preserving the earlier documents and test evidence.
 
 ### Execution flow and review boundaries
 
@@ -2833,7 +2837,10 @@ updates README/CONTRIBUTING only; the assistant did not execute application/
 database tests or Git. Earlier documents and test evidence remain unchanged.
 
 **Not run/reported:** browser/real-CSRF acceptance, workload measurements and
-deployment checks. Formal SDLC checkpoint recording remains separate.
+deployment checks. The separate
+[SDLC checkpoint](../DOCUMENTS.md#d03-membership-documentation-checkpoint-on-14-november-2026)
+records these owner-run results and their limits; no application/database tests
+were rerun for the documentation update.
 The new [HTTP suite](tests/Feature/Affiliations/MembershipAdministrationTest.php)
 exercises lifecycle/history, independent authority, stale forms, validation,
 replay, protected fields, screens and throttling. The

@@ -19,8 +19,12 @@ including its screens and focused tests, is implemented on
 `feature/d03-membership-administration` from owner-confirmed clean baseline
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517`. Its owner-supplied focused and full
 SQLite/MySQL results pass; README records the omitted SQLite full-run opening
-and the absence of execution-time source identification. Formal SDLC checkpoint
-recording and implementation Git review remain pending.
+and the absence of execution-time source identification. The owner confirmed
+implementation commit `80703b00f15694eb13aa045a66e7566cf9b05569` and clean status
+after the staged review. The
+[14 November SDLC checkpoint](../DOCUMENTS.md#d03-membership-documentation-checkpoint-on-14-november-2026)
+records Development and Verification v1.9 and preserves earlier documents and
+test evidence. D03 publication and merge remain unconfirmed.
 Role/scope administration, reservation integration and browser acceptance
 remain pending. Earlier Windows view-cache failures remain recorded in README;
 this does not mean reservation, approval, custody, or authorization workflows
