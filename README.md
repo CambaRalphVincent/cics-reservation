@@ -53,9 +53,14 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: room booking Increment A implementation review**.
+The project is in **Development: room booking Increment A documented**.
+The owner confirmed implementation commit
+`b6de7cc76c06e349e8994ccc89e7fe01cdb469c9` and clean status after review.
 Its owner-run full SQLite/MySQL regressions pass as recorded below; browser
-acceptance, implementation Git review and formal SDLC recording remain pending.
+and local initializer acceptance remain pending. The
+[17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
+records Development and Verification v1.10. Publication and merge remain
+unconfirmed; Git evidence is owner-supplied.
 The preceding verified identity foundations include D03 membership
 administration, with owner-supplied passing focused and full SQLite/MySQL
 results and the full SQLite opening omitted. D02 affiliation catalog
@@ -2901,8 +2906,12 @@ The owner accepted the room-first delivery plan on 17 November, with the
 adb487f12f864ba12f9677eb274ad95109481f18 and created
 feature/room-booking-increment-a. This implementation adds the first room
 request path. Owner-run full SQLite/MySQL regressions pass after the test-helper
-correction recorded below. Browser acceptance and formal SDLC recording remain
-pending. Earlier checkpoints and their test evidence retain their historical status.
+correction recorded below. The owner confirmed implementation commit
+`b6de7cc76c06e349e8994ccc89e7fe01cdb469c9` and clean status on 17 November.
+The [17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
+records Development and Verification v1.10 and dated Requirements v1.7/Design
+v0.6 addenda. Browser acceptance remains pending; publication and merge are
+unconfirmed. Earlier checkpoints and their test evidence retain their historical status.
 
 ### Observable behavior and scope
 
@@ -3045,7 +3054,10 @@ mail processor, browser acceptance or Git execution.
 checks, successful local initializer acceptance, application of the new migrations
 to the development database, workload measurements, deployment or real inbox
 delivery. The setup guard tests do not establish a successful local initialization.
-Formal SDLC recording and implementation Git review remain pending.
+Implementation review and the owner-confirmed commit are recorded in the
+[17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026), which preserves the
+failed and passing outputs and their limits. No application/database tests were
+rerun for this documentation update.
 
 Use [ROOM_BOOKING_DEMO.md](ROOM_BOOKING_DEMO.md) for the reproduction commands,
 guarded owner-run local setup, room grant/bootstrap, expected results and
@@ -3070,5 +3082,5 @@ default privileged password, CI or deployment change is included.
 Rollback of these new tables deletes booking configuration and history; existing
 references prevent unsafe partial rollback. MySQL DDL may leave a partial schema
 on failure. Preserve errors/backups and prefer a reviewed forward fix for retained
-data. Formal SDLC recording follows the owner-run evidence and implementation
-review; earlier Word documents and transcripts have not been rewritten.
+data. The separate SDLC checkpoint follows the owner-run evidence and
+implementation review; exact prior Word records and test transcripts are preserved.
