@@ -13,6 +13,9 @@ with single-occurrence room requests, owner screens and additive storage.
 Owner-run full regressions report 617 passed / 45 skipped on SQLite and 662
 passed on MySQL after a focused test-helper correction. The SQLite transcript
 omits its opening; evidence and remaining browser checks are recorded below.
+The [local demo checkpoint](../DOCUMENTS.md#increment-a-local-demo-and-browser-verification-checkpoint-on-17-november-2026)
+records the successful synthetic setup, bounded browser walkthrough and print
+fix at owner-confirmed clean commit `16b8545`; broader acceptance remains pending.
 See [the manual guide](ROOM_BOOKING_DEMO.md).
 
 Previous verified increment: [D03 membership administration](#d03-membership-administration)
@@ -53,14 +56,17 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: room booking Increment A documented**.
-The owner confirmed implementation commit
-`b6de7cc76c06e349e8994ccc89e7fe01cdb469c9` and clean status after review.
-Its owner-run full SQLite/MySQL regressions pass as recorded below; browser
-and local initializer acceptance remain pending. The
-[17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
-records Development and Verification v1.10. Publication and merge remain
-unconfirmed; Git evidence is owner-supplied.
+The project is in **Development: Increment A local demo documented**.
+The owner confirmed implementation commit `b6de7cc` and later clean print-fix
+commit `16b85452bf650e329cbbb1a5a1132b930e4363ea`. The
+[implementation checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
+retains the full SQLite/MySQL regression results and evidence limits. The
+[local demo and browser checkpoint](../DOCUMENTS.md#increment-a-local-demo-and-browser-verification-checkpoint-on-17-november-2026)
+advances Development and Verification to v1.11, preserving earlier documents
+and test evidence. Local setup, request/cancellation, provisional letter,
+reported non-owner denial, released-interval preview and one-page short-letter
+preview are recorded. Full browser acceptance, publication and merge remain
+unconfirmed; Git and runtime evidence are owner-supplied.
 The preceding verified identity foundations include D03 membership
 administration, with owner-supplied passing focused and full SQLite/MySQL
 results and the full SQLite opening omitted. D02 affiliation catalog
@@ -3050,7 +3056,7 @@ rendering. Local documentation links resolve. The assistant ran static checks
 only, with no Pest/database suite, migration, application/bootstrap command,
 mail processor, browser acceptance or Git execution.
 
-**Not run/reported for Increment A:** browser/real-CSRF acceptance, keyboard/mobile
+**Not run/reported at the earlier implementation checkpoint:** browser/real-CSRF acceptance, keyboard/mobile
 checks, successful local initializer acceptance, application of the new migrations
 to the development database, workload measurements, deployment or real inbox
 delivery. The setup guard tests do not establish a successful local initialization.
@@ -3084,3 +3090,30 @@ references prevent unsafe partial rollback. MySQL DDL may leave a partial schema
 on failure. Preserve errors/backups and prefer a reviewed forward fix for retained
 data. The separate SDLC checkpoint follows the owner-run evidence and
 implementation review; exact prior Word records and test transcripts are preserved.
+
+### Local demo and browser verification follow-up
+
+The [17 November local demo SDLC checkpoint](../DOCUMENTS.md#increment-a-local-demo-and-browser-verification-checkpoint-on-17-november-2026)
+records the later owner-run development migrations, synthetic initializer and
+browser walkthrough in Development/Verification v1.11. Requirements v1.7 and
+Design v0.6 remain unchanged. Original screenshots and attachments are retained
+in the [new evidence manifest](<../5 Testing & QA/evidence/room-increment-a-local-demo-20261117/evidence-manifest.json>);
+earlier failing and passing test evidence is preserved independently.
+
+Reservation 1 was submitted Pending for 25 November 2026, 10:00–11:00 Manila,
+then cancelled with its history and letter retained. Reported non-owner browser
+contexts returned 404 for detail and letter. A later preview of the same interval
+succeeded; no replacement submission was reported. The processor reported 0 expired groups and
+2 transport-accepted notifications with no failures, suppressions or skips,
+exit 0. Mail used the confirmed local log transport; inbox delivery and a positive
+expiry case were not demonstrated.
+
+The initial short-letter print preview used two pages. After the scoped print
+spacing fix, the owner showed one page with all three signature areas and the
+closing note. The owner committed the fix and guide at
+`16b85452bf650e329cbbb1a5a1132b930e4363ea`, with exit 0 and clean status.
+Explicit paper size/scale/margins, long letters, normal-screen comparison and
+full browser/security acceptance remain unreported as detailed in the guide.
+No application/database tests were rerun for this documentation checkpoint.
+Staff decisions, role/scope administration and wider workflows remain separate;
+publication and merge are unconfirmed.

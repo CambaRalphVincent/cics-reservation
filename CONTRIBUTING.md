@@ -17,9 +17,13 @@ both exit 0. README preserves the initial MySQL test-helper failure, passing
 rerun and the incomplete full SQLite transcript. The owner confirmed reviewed
 implementation commit `b6de7cc76c06e349e8994ccc89e7fe01cdb469c9` and clean status.
 The [17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
-records Development and Verification v1.10 and preserves earlier documents and
-test evidence. Browser and local initializer acceptance remain pending;
-publication and merge are unconfirmed.
+records the earlier Development and Verification v1.10 evidence. The later
+[local demo and browser checkpoint](../DOCUMENTS.md#increment-a-local-demo-and-browser-verification-checkpoint-on-17-november-2026)
+advances those records to v1.11 and preserves all earlier documents and test
+evidence. It records successful local synthetic setup, bounded browser checks
+and the short-letter print correction. The owner confirmed clean print-fix
+commit `16b85452bf650e329cbbb1a5a1132b930e4363ea`. Full browser acceptance,
+publication and merge remain unconfirmed.
 The deadline is 6 December 2026. Use [ROOM_BOOKING_DEMO.md](ROOM_BOOKING_DEMO.md)
 for reproduction commands and local synthetic setup; no rerun is needed solely
 for this documentation update. Role/scope administration remains separate.

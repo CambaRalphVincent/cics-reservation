@@ -3,8 +3,9 @@
 This guide accompanies the 17 November 2026 implementation.
 [README](README.md#room-booking-increment-a--17-november-2026) records the
 owner-supplied passing full SQLite/MySQL regressions, the earlier test-helper
-failure and rerun, and the partial SQLite transcript. Browser and successful
-local initializer acceptance remain pending. Git, application/database tests,
+failure and rerun, and the partial SQLite transcript. The later local demo
+checkpoint below records successful synthetic initialization and bounded browser
+observations; full browser acceptance remains pending. Git, application/database tests,
 migration application and local data setup are owner-run. Use only synthetic
 demonstration records.
 
@@ -256,3 +257,27 @@ print check.
    Do not shrink or clip long letters merely to force a single page.
 3. Close print preview and confirm the screen layout, saved details and letter
    controls are unchanged. Preserve any failing preview for review.
+
+### Recorded local walkthrough checkpoint
+
+The [17 November local demo and browser verification checkpoint](../DOCUMENTS.md#increment-a-local-demo-and-browser-verification-checkpoint-on-17-november-2026)
+records the owner-run setup and observations in Development and Verification
+v1.11. The [evidence manifest](<../5 Testing & QA/evidence/room-increment-a-local-demo-20261117/evidence-manifest.json>)
+preserves original screenshots and Git-review attachments, with inline command
+results separately labeled as a selected chat transcription. The prior test
+transcripts and the initial two-page print defect remain preserved.
+
+The confirmed local development target used the log mailer. A completed backup
+was reported before both additive migrations ran as batch 3. The synthetic
+initializer covered room 1 only, for the term ending 20 December exclusively,
+with an explicitly reviewed empty timetable. Reservation 1 progressed from
+Pending to Cancelled with history and letter retained. Reported non-owner detail
+and letter requests returned 404; a later preview of the released 25 November
+10:00–11:00 Manila interval succeeded; no replacement submission was reported. The processor
+reported 2 transport-accepted messages and 0 expired groups, exit 0.
+
+The owner confirmed the print fix in clean commit
+`16b85452bf650e329cbbb1a5a1132b930e4363ea`. The screenshot limits and remaining
+print/browser checks above still apply. No positive expiry, inbox delivery,
+backup restore or full acceptance result is inferred. This record does not
+require repeating setup or resetting existing demonstration history.
