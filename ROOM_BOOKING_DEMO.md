@@ -229,3 +229,30 @@ Browser testing must still cover mobile/keyboard use, genuine CSRF rejection,
 validation redisplay, stale-preview recovery, owner access after eligibility/email
 changes, cancellation and saved snapshots. Screenshots of navigation alone are
 not evidence that all these paths pass.
+
+### Letter print verification
+
+The owner's 17 November preview placed the short letter's closing note alone on
+a second page. The print-only spacing adjustment removes wrapper padding, card
+decoration and the title gap left by the hidden toolbar. Typography, signature
+spacing and normal screen styles are retained. Browser verification of this
+adjustment remains owner-run; earlier test evidence does not establish its result.
+
+The owner's follow-up preview on 17 November shows the short cancelled letter
+for reservation 1 on one page, with all three signature areas and the closing
+note visible. Portrait orientation and browser headers/footers are visible;
+paper size, margins and scale are hidden under More settings. Explicit A4 and
+Letter checks at 100%, a long-purpose example and the normal-screen comparison
+have not yet been reported. This is preview evidence, not a saved PDF or paper
+print check.
+
+1. Refresh the saved short synthetic letter and select Print letter. At 100%
+   scale, check portrait A4 and Letter with default margins. Record the paper
+   size, margins, scale and browser header/footer setting with the result.
+   Expect the short example's details, all signature areas and closing note to
+   fit together on one page without clipping.
+2. Check a saved synthetic request with a long, multiline purpose. Multiple
+   pages are valid; all text, signatures and the closing note must remain visible.
+   Do not shrink or clip long letters merely to force a single page.
+3. Close print preview and confirm the screen layout, saved details and letter
+   controls are unchanged. Preserve any failing preview for review.
