@@ -4,6 +4,8 @@ use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RoomCatalogController;
+use App\Http\Controllers\RoomReservationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -60,6 +62,37 @@ Route::middleware(['auth', 'verified'])->prefix('admin/memberships')->group(func
     Route::post('/{membership}', [MembershipController::class, 'update'])
         ->where('membership', '[1-9][0-9]{0,19}')
         ->middleware('throttle:membership-write')->name('memberships.update');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('admin/rooms')->group(function () {
+    Route::get('/', [RoomCatalogController::class, 'index'])->middleware('throttle:room-read')->name('rooms.index');
+    Route::get('/create', [RoomCatalogController::class, 'create'])->middleware('throttle:room-read')->name('rooms.create');
+    Route::post('/', [RoomCatalogController::class, 'store'])->middleware('throttle:room-write')->name('rooms.store');
+    Route::get('/{room}', [RoomCatalogController::class, 'show'])->where('room', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-read')->name('rooms.show');
+    Route::post('/{room}', [RoomCatalogController::class, 'update'])->where('room', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-write')->name('rooms.update');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('/availability/rooms', [RoomReservationController::class, 'availability'])
+        ->middleware('throttle:availability-read')->name('availability.rooms');
+    Route::get('/reservations', [RoomReservationController::class, 'index'])
+        ->middleware('throttle:reservation-read')->name('reservations.index');
+    Route::get('/reservations/create', [RoomReservationController::class, 'create'])
+        ->middleware(['verified', 'throttle:reservation-read'])->name('reservations.create');
+    Route::post('/reservations/preview', [RoomReservationController::class, 'preview'])
+        ->middleware(['verified', 'throttle:reservation-write'])->name('reservations.preview');
+    Route::post('/reservations', [RoomReservationController::class, 'store'])
+        ->middleware(['verified', 'throttle:reservation-write'])->name('reservations.store');
+    Route::get('/reservations/{reservation}', [RoomReservationController::class, 'show'])
+        ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.show');
+    Route::get('/reservations/{reservation}/letter', [RoomReservationController::class, 'letter'])
+        ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.letter');
+    Route::get('/reservations/{reservation}/cancel', [RoomReservationController::class, 'cancelPreview'])
+        ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.cancel-preview');
+    Route::post('/reservations/{reservation}/cancel', [RoomReservationController::class, 'cancel'])
+        ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-write')->name('reservations.cancel');
 });
 
 require __DIR__.'/auth.php';

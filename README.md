@@ -8,7 +8,14 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current increment: [D03 membership administration](#d03-membership-administration)
+Current implementation: [Room booking Increment A](#room-booking-increment-a--17-november-2026),
+with single-occurrence room requests, owner screens and additive storage.
+Owner-run full regressions report 617 passed / 45 skipped on SQLite and 662
+passed on MySQL after a focused test-helper correction. The SQLite transcript
+omits its opening; evidence and remaining browser checks are recorded below.
+See [the manual guide](ROOM_BOOKING_DEMO.md).
+
+Previous verified increment: [D03 membership administration](#d03-membership-administration)
 is implemented with screens and owner-supplied passing focused and full
 SQLite/MySQL results. The full SQLite transcript omits its opening command and
 early results; the evidence limits are recorded below. Browser acceptance is
@@ -46,16 +53,17 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: identity and permission foundations**. D03
-membership administration has owner-supplied passing focused and full SQLite/
-MySQL results, with the full SQLite opening omitted. D02
-affiliation catalog administration and its additive revision migration passed
-owner-run focused verification and have supplied passing full-regression
-results, subject to the evidence limits recorded below. C01 eligibility
-administration and D05 record earlier implementation and schema
-checkpoints. Resource services, complete authorization, reservation workflows
-and deployment readiness are not implied. The project
-leader is finishing the foundation before assigning independent feature work.
+The project is in **Development: room booking Increment A implementation review**.
+Its owner-run full SQLite/MySQL regressions pass as recorded below; browser
+acceptance, implementation Git review and formal SDLC recording remain pending.
+The preceding verified identity foundations include D03 membership
+administration, with owner-supplied passing focused and full SQLite/MySQL
+results and the full SQLite opening omitted. D02 affiliation catalog
+administration and its additive revision migration have owner-run focused and
+full-regression results, subject to the evidence limits below. C01 eligibility
+administration and D05 record earlier implementation and schema checkpoints.
+Complete authorization, staff decisions, equipment workflows and deployment
+readiness are not implied. The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517` (PR #2 merge), then created
@@ -2885,3 +2893,182 @@ rerunning; do not bypass guards or reset an uncertain database. Browser acceptan
 still needs the authorized synthetic administrator setup and checks for keyboard/
 mobile use, validation redisplay, stale conflict recovery, confirmation/withdrawal/
 rejoin and CSRF rejection.
+
+## Room booking Increment A — 17 November 2026
+
+The owner accepted the room-first delivery plan on 17 November, with the
+6 December 2026 deadline. The owner supplied clean baseline
+adb487f12f864ba12f9677eb274ad95109481f18 and created
+feature/room-booking-increment-a. This implementation adds the first room
+request path. Owner-run full SQLite/MySQL regressions pass after the test-helper
+correction recorded below. Browser acceptance and formal SDLC recording remain
+pending. Earlier checkpoints and their test evidence retain their historical status.
+
+### Observable behavior and scope
+
+The room catalog supports create, rename, retire and reactivate through current
+exact web resource.manage authority, reviewed versions, D21 audit and D23 replay.
+Resource kind/identity remain stable. The existing D04 version is reused;
+equipment inventory editing and role/scope administration stay separate.
+
+A verified requester can inspect a privacy-safe weekly availability list and
+preview one room occurrence. Submission rechecks current email verification,
+independent eligibility, confirmed requester-owned membership, active affiliation,
+room retirement, configuration revisions, accepted timing and capacity. It saves
+Pending state, half-hour room claims, immutable letter snapshots, audit, receipt
+and logical status notification together. A previous preview never authorizes a
+stale submission. The shared three-live-Pending-group quota includes other
+resource kinds; it is not a separate allowance for each workflow.
+
+Owner list/detail/history, provisional letter and eligible cancellation remain
+accessible after email/eligibility/membership changes. Printing does not approve.
+Cancellation and expiry release only the relevant pending/approved commitments
+under their rules, preserving history. Logical expiry is checked during reads
+and relevant submission cleanup so a stopped scheduler cannot prolong a hold.
+
+The next room increment still needs independent assigned approval/rejection,
+room observations, reminders and lookup/QR integration. Recurrence is staged
+after single-occurrence submission, not removed from approved scope. Full
+calendar/spreadsheet component qualification, policy/import administration,
+equipment borrowing/custody and broader acceptance remain pending.
+
+### Persistence and execution flow
+
+Two additive migrations introduce D06–D14 and D22. They preserve the applied
+D01–D05/D21/D23 migrations. MySQL 8 and SQLite have explicit constraints for
+intervals, states, JSON, source references and half-hour room claims.
+The active-import composite reference binds an import to its own term.
+D10 additionally stores reviewed_room_ids: a reviewed empty timetable covers
+only those explicit room IDs, never omitted or subsequently created rooms.
+This makes the accepted fail-closed synthetic-baseline choice concrete.
+
+Requests enter RoomReservationController, then RoomReservationService and
+RoomBookingPolicy. Booking locks configuration and term before user, affiliation,
+membership and resource locks. Current locking reads check conflicts/quota,
+including when a caller already has a MySQL repeatable-read snapshot.
+Sorted resource/group processing and unique room/slot claims complement those
+checks. User serialization protects the cross-workflow quota. Three bounded
+transaction attempts re-evaluate state; retries do not grant new authority.
+
+The current immutable policy is WD-2026-10-06+AD-01-05. Filing is at 17:00 Manila
+on the third preceding working date; rooms use Monday–Saturday 07:00–19:00,
+at most eight hours on one date, aligned to :00/:30 without rounding.
+Intervals are start-inclusive/end-exclusive. Configuration/calendar revisions,
+identity/affiliation revisions, resource version and active policy/import IDs
+bind submission to its reviewed context. Unexpected command fields are rejected.
+
+RoomReservationOutbox sends only after an outer commit. Its manual processor
+uses bounded delivery batches, current verified recipient/context checks,
+five-minute leases and at most five attempts. Mail failures preserve saved
+business state and leave sanitized delivery records. Logical deduplication does
+not guarantee exactly-once physical email after a process crash.
+Transport acceptance and log mail do not establish inbox delivery.
+Pending reminder timestamps are saved but reminder sending is not implemented here.
+
+### Verification results and remaining checks
+
+Focused tests cover schema constraints/rollback, request boundaries,
+permissions and ownership, current revisions, privacy/snapshots, cancellation,
+delayed expiry, physical MySQL locks and stale snapshots, fault-injected atomic
+writes, outbox delivery/recovery, room catalog behavior and local setup guards.
+
+Owner-supplied results recorded on 17 November 2026:
+
+| Run | Passed | Skipped | Failed | Assertions | Duration | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| Focused SQLite | 93 | 6 | 0 | 557 | 27.70s | 0 |
+| Initial focused MySQL | 96 | 0 | 3 | 569 | 90.88s | 1 |
+| MySQL migration-test rerun | 10 | 0 | 0 | 128 | 22.97s | 0 |
+| Full SQLite, partial transcript | 617 | 45 | 0 | 5,337 | 32.65s | 0 |
+| Full MySQL | 662 | 0 | 0 | 6,271 | 310.28s | 0 |
+
+The focused selection contains 99 expanded cases. Its six SQLite skips cover
+one native unsigned-revision case and five physical MySQL transaction cases;
+all six pass in the initial focused and full MySQL runs. Focused, rerun and
+full totals overlap.
+
+The initial MySQL failures were in
+[RoomReservationMigrationTest](tests/Feature/Database/RoomReservationMigrationTest.php).
+MySQL rejected the cross-term active import, mismatched outbox occurrence/group
+and referenced-parent deletion with foreign-key codes 1216/1217. The helper
+allowed 1451/1452 but omitted those valid variants. The correction adds only
+1216/1217 and an explanatory comment to the finite allowlist; unrelated SQL
+errors still fail. Application code, constraints and database privileges were
+unchanged. The ten-case rerun reached the remaining assertions in the three
+previously aborted tests. The later full MySQL run passes all 99 focused cases;
+a separate complete focused rerun after the correction is not claimed.
+
+The following original owner attachments are retained unchanged:
+
+- Focused SQLite: `eb337ff6-7b70-49ea-a5df-e2295fc0c688/Pasted text.txt`.
+  SHA-256: `3573a88cf67809287f7aa405f1582e125de817a13ca74144017443a349366334`.
+- Initial focused MySQL, including the failures:
+  `177a52ec-0b8e-426a-9b13-a6786cbdd735/Pasted text.txt`.
+  SHA-256: `5a17b59d4ef0ecc8480d41619435d16066e47235b22563b1707b41248f694ce2`.
+- Full regressions: `4cc578d3-c1b0-4c68-93e9-6991710a4d3f/Pasted text.txt`.
+  SHA-256: `40679577a106cff008d869ad79828c62dc07fc1cd9707a43050eaef39fa90532`.
+
+Both focused attachments include commands, individual cases, summaries and exit
+codes. The ten-case MySQL rerun was supplied directly in the conversation with
+its command, all cases, summary and exit; no separate attachment is claimed.
+The attachments are conversation evidence outside this repository.
+
+The full SQLite portion starts with the final two skipped cases of
+AffiliationCatalogTransactionTest. Its command, opening, 427 reported passing
+case lines and eight reported skip lines are absent. There are 190 passing and
+37 skipped lines, 14 WARN group headers, the complete summary and exit 0 visible.
+All 37 visible skips match passing MySQL cases; the missing eight cannot be
+individually matched from this transcript. Attribution to SQLite follows the
+requested sequential runs and explicit SQLite skip reasons. The full MySQL
+portion includes its complete command and all 662 passing case lines, with no
+skips or WARN groups. No failure or unexpected diagnostic appears in the
+full-run attachment.
+
+The transcripts do not identify an execution-time commit or timestamp. These
+are owner-run checkpoint results, not verification of an identified final
+commit. Durations are observations, not workload measurements. Earlier failing
+and passing records retain their historical status.
+
+PHP syntax checks passed for all 20 task-scoped PHP files; explicit-file Pint
+checks passed. The helper correction also passed
+`php -l tests/Feature/Database/RoomReservationMigrationTest.php` and
+`php vendor/bin/pint --test tests/Feature/Database/RoomReservationMigrationTest.php`
+after Pint corrected an inserted line ending. Initial style issues in the new
+policy, reservation and outbox files were corrected. The assistant's in-memory
+Blade parsing passed for ten new and two modified views, excluding component-tag
+compilation and full rendering; owner-run HTTP tests subsequently exercised
+rendering. Local documentation links resolve. The assistant ran static checks
+only, with no Pest/database suite, migration, application/bootstrap command,
+mail processor, browser acceptance or Git execution.
+
+**Not run/reported for Increment A:** browser/real-CSRF acceptance, keyboard/mobile
+checks, successful local initializer acceptance, application of the new migrations
+to the development database, workload measurements, deployment or real inbox
+delivery. The setup guard tests do not establish a successful local initialization.
+Formal SDLC recording and implementation Git review remain pending.
+
+Use [ROOM_BOOKING_DEMO.md](ROOM_BOOKING_DEMO.md) for the reproduction commands,
+guarded owner-run local setup, room grant/bootstrap, expected results and
+recovery boundaries. The full SQLite command is reproduction guidance, not a
+recovered command from its partial transcript. No further full run is needed
+solely for this evidence/documentation update. Any future database runs remain
+sequential against TESTING.md's disposable targets, never development data.
+
+Efficiency is bounded by 20-row screen pagination, a seven-day availability
+window, limited configuration/availability result sets and indexed claim/quota
+queries. Expiry removes matching expired pending groups under the resource lock;
+large historical datasets still need workload measurement. No throughput claim
+is made. The small classroom bootstrap limits rooms/classes/file size and refuses
+replacement; it is not a general timetable import or a production seed.
+
+Security boundaries remain server-side. No approval, role/scope grant API,
+override or equipment custody authority is introduced. Owner routes deliberately
+avoid a blanket verified/eligible gate. The local setup refuses any environment,
+database/account or demo identity outside its explicit contract. No dependency,
+default privileged password, CI or deployment change is included.
+
+Rollback of these new tables deletes booking configuration and history; existing
+references prevent unsafe partial rollback. MySQL DDL may leave a partial schema
+on failure. Preserve errors/backups and prefer a reviewed forward fix for retained
+data. Formal SDLC recording follows the owner-run evidence and implementation
+review; earlier Word documents and transcripts have not been rewritten.

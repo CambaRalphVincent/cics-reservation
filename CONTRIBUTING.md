@@ -6,6 +6,22 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
+## Current room workflow task
+
+Room booking Increment A is under implementation review on the owner-created
+`feature/room-booking-increment-a`, from clean baseline
+`adb487f12f864ba12f9677eb274ad95109481f18`. It includes additive booking storage,
+single-occurrence requester screens and focused tests. Owner-supplied full
+regressions report 617 passed / 45 skipped on SQLite and 662 passed on MySQL,
+both exit 0. README preserves the initial MySQL test-helper failure, passing
+rerun and the incomplete full SQLite transcript. Browser acceptance, local
+initializer acceptance, implementation Git review and formal SDLC recording
+remain pending; publication and merge are unconfirmed.
+The deadline is 6 December 2026. Use [ROOM_BOOKING_DEMO.md](ROOM_BOOKING_DEMO.md)
+for reproduction commands and local synthetic setup; no rerun is needed solely
+for this documentation update. Role/scope administration remains separate.
+Preserve existing D03 records and evidence; the dated history below is unchanged.
+
 ## Before taking a task
 
 The leader is completing the shared foundation before distributing application

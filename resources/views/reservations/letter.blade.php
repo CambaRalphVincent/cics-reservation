@@ -1,0 +1,14 @@
+<x-app-layout>
+    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800">{{ __('Provisional room request letter') }}</h2></x-slot>
+    <div class="py-10"><div class="max-w-3xl mx-auto sm:px-6 lg:px-8"><div class="bg-white p-6 shadow-sm sm:rounded-lg space-y-6">
+        <div class="print-hidden flex gap-4"><a class="underline text-indigo-700" href="{{ route('reservations.show', ['reservation' => $reservation->id]) }}">{{ __('Back to request') }}</a><button type="button" onclick="window.print()" class="underline text-indigo-700">{{ __('Print letter') }}</button></div>
+        <h1 class="text-2xl font-semibold">{{ __('CICS Laan — Room request') }}</h1>
+        <p class="break-all">{{ __('Reference:') }} {{ $reservation->public_reference }}</p>
+        <p>{{ __('Current status:') }} {{ ucfirst($state) }}</p>
+        <p>{{ __('Please review the following room request. Printing this letter does not approve the request.') }}</p>
+        <dl class="space-y-4"><div><dt class="font-medium">{{ __('Requester') }}</dt><dd>{{ $snapshots['requester_name'] }}</dd></div><div><dt class="font-medium">{{ __('Affiliation') }}</dt><dd>{{ $snapshots['affiliation_name'] }}</dd></div><div><dt class="font-medium">{{ __('Room') }}</dt><dd>{{ $snapshots['resource_label'] }}</dd></div><div><dt class="font-medium">{{ __('Schedule (Manila)') }}</dt><dd>@foreach ($occurrences as $occurrence)<p>{{ \Carbon\CarbonImmutable::parse($occurrence->starts_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }} – {{ \Carbon\CarbonImmutable::parse($occurrence->ends_at, 'UTC')->setTimezone('Asia/Manila')->format('H:i') }}</p>@endforeach</dd></div><div><dt class="font-medium">{{ __('Purpose') }}</dt><dd class="whitespace-pre-wrap break-words">{{ $reservation->purpose }}</dd></div></dl>
+        <div class="pt-8 space-y-8"><p>________________________________<br>{{ $snapshots['requester_name'] }}<br>{{ __('Requester signature and date') }}</p><p>________________________________<br>{{ $snapshots['adviser_or_head_name'] }}<br>{{ __('Adviser or department head signature and date') }}</p><p>________________________________<br>{{ __('Authorized paper reviewer — signature and date') }}</p></div>
+        <p class="text-sm text-gray-600">{{ __('Provisional demonstration form. Saved names and schedule are preserved from submission; an authorized approver must record the decision separately.') }}</p>
+        <style>@media print { nav, header, .print-hidden { display: none !important; } body { background: white; } }</style>
+    </div></div></div>
+</x-app-layout>

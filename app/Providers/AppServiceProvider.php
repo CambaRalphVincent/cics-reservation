@@ -37,5 +37,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('affiliation-write', static fn (Request $request) => Limit::perMinute(6)->by('affiliation-write:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('membership-read', static fn (Request $request) => Limit::perMinute(60)->by('membership-read:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('membership-write', static fn (Request $request) => Limit::perMinute(6)->by('membership-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('room-read', static fn (Request $request) => Limit::perMinute(60)->by('room-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('room-write', static fn (Request $request) => Limit::perMinute(6)->by('room-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('reservation-read', static fn (Request $request) => Limit::perMinute(60)->by('reservation-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('reservation-write', static fn (Request $request) => Limit::perMinute(6)->by('reservation-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('availability-read', static fn (Request $request) => Limit::perMinute(60)->by('availability-read:'.$request->user()->getAuthIdentifier()));
     }
 }

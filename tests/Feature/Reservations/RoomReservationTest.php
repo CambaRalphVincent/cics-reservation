@@ -1,0 +1,427 @@
+<?php
+
+namespace Tests\Feature\Reservations;
+
+use App\Services\RoomReservationService;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Tests\Support\RoomBookingFixtures as Fixtures;
+use Tests\TestCase;
+
+class RoomReservationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-11-16 08:00:00', 'UTC'));
+    }
+
+    public function test_preview_does_not_write_and_submission_commits_claims_audit_receipt_and_outbox(): void
+    {
+        $fixture = Fixtures::make();
+        $before = Fixtures::state();
+        $preview = $this->service()->preview($fixture['requester'], $fixture['input']);
+        $this->assertSame($before, Fixtures::state());
+        $this->assertSame('2026-11-20 01:00:00', substr($preview['starts_at'], 0, 19));
+        $this->assertSame('2026-11-17 09:00:00', substr($preview['filing_deadline'], 0, 19));
+        $this->assertSame('2026-11-18 01:00:00', substr($preview['pending_reminder_at'], 0, 19));
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        $this->assertFalse($result['replayed']);
+        $this->assertSame('pending', $result['state']);
+        $this->assertDatabaseCount('reservation_groups', 1);
+        $this->assertDatabaseCount('reservation_occurrences', 1);
+        $this->assertDatabaseCount('room_claims', 2);
+        $this->assertDatabaseCount('audit_events', 1);
+        $this->assertDatabaseCount('command_receipts', 1);
+        $this->assertGreaterThanOrEqual(1, DB::table('notification_outbox')->count());
+        $this->assertDatabaseHas('reservation_groups', ['id' => $result['group_id'], 'requester_id' => $fixture['requester']->id]);
+    }
+
+    public function test_guests_cannot_reach_booking_or_owner_routes(): void
+    {
+        $fixture = Fixtures::make();
+        [$group] = Fixtures::storedGroup($fixture);
+        foreach (['reservations.index', 'reservations.create'] as $name) {
+            $this->get(route($name))->assertRedirect(route('login'));
+        }
+        foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $name) {
+            $this->get(route($name, $group))->assertRedirect(route('login'));
+        }
+        $this->post(route('reservations.preview'), $fixture['input'])->assertRedirect(route('login'));
+        $this->post(route('reservations.store'), $fixture['input'])->assertRedirect(route('login'));
+        $this->post(route('reservations.cancel', $group), [])->assertRedirect(route('login'));
+    }
+
+    public function test_booking_screens_require_review_and_redirect_to_saved_details(): void
+    {
+        $fixture = Fixtures::make();
+        $this->actingAs($fixture['requester'])->get(route('reservations.create'))->assertOk();
+        $this->post(route('reservations.preview'), $fixture['input'])->assertOk()->assertSee($fixture['input']['purpose']);
+        $this->assertDatabaseCount('reservation_groups', 0);
+        $response = $this->post(route('reservations.store'), Fixtures::command($fixture));
+        $group = DB::table('reservation_groups')->sole();
+        $response->assertRedirect(route('reservations.show', (string) $group->id));
+        $this->get(route('reservations.show', (string) $group->id))->assertOk()->assertSee($fixture['input']['purpose']);
+        $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
+    }
+
+    public function test_normal_form_csrf_fields_are_removed_before_strict_domain_validation(): void
+    {
+        $fixture = Fixtures::make();
+        $this->actingAs($fixture['requester'])->withSession(['_token' => 'synthetic-csrf-token']);
+        $this->post(route('reservations.preview'), [...$fixture['input'], '_token' => 'synthetic-csrf-token'])->assertOk();
+        $this->post(route('reservations.store'), [...Fixtures::command($fixture), '_token' => 'synthetic-csrf-token'])->assertRedirect();
+        $group = DB::table('reservation_groups')->sole();
+        $this->post(route('reservations.cancel', (string) $group->id), [
+            '_token' => 'synthetic-csrf-token', 'expected_version' => '0', 'reason' => 'Synthetic form cancellation',
+            'idempotency_key' => (string) Str::uuid(),
+        ])->assertRedirect();
+        $this->assertDatabaseHas('reservation_groups', ['id' => $group->id, 'decision_state' => 'cancelled']);
+        // This proves form/domain integration. Laravel skips real CSRF enforcement
+        // in HTTP tests; the owner still performs the browser CSRF acceptance check.
+    }
+
+    public function test_stale_confirmation_keeps_the_reviewed_versions_instead_of_silently_refreshing_them(): void
+    {
+        $fixture = Fixtures::make();
+        $preview = $this->actingAs($fixture['requester'])->post(route('reservations.preview'), $fixture['input'])->assertOk();
+        $key = $preview->viewData('idempotencyKey');
+        $data = $preview->viewData('preview');
+        DB::table('resources')->where('id', $fixture['room'])->increment('version');
+        $this->post(route('reservations.store'), [...$data['input'], ...$data['versions'], 'idempotency_key' => $key])
+            ->assertStatus(409)->assertSee('name="expected_resource_version" value="0"', false)
+            ->assertSee('name="idempotency_key" value="'.$key.'"', false);
+        $this->assertDatabaseCount('reservation_groups', 0);
+    }
+
+    public function test_missing_settings_or_timetable_fails_closed_without_writes(): void
+    {
+        $fixture = Fixtures::make();
+        DB::table('system_settings')->delete();
+        $before = Fixtures::state();
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], $fixture['input']));
+        DB::table('system_settings')->insert(['id' => 1, 'active_term_id' => $fixture['term'], 'active_policy_version_id' => $fixture['policy']]);
+        DB::table('terms')->where('id', $fixture['term'])->update(['active_import_id' => null]);
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], $fixture['input']));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_an_unreviewed_room_is_not_assumed_to_have_an_empty_timetable(): void
+    {
+        $fixture = Fixtures::make();
+        $room = (string) DB::table('resources')->insertGetId(['kind' => 'room', 'label' => 'Unreviewed synthetic room']);
+        $before = Fixtures::state();
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], [...$fixture['input'], 'resource_id' => $room]));
+        $this->assertStatus(409, fn () => $this->service()->availability($fixture['requester'], $room, '2026-11-16'));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    #[DataProvider('authorityChanges')]
+    public function test_current_identity_and_membership_are_rechecked_after_preview(string $change): void
+    {
+        $fixture = Fixtures::make();
+        $command = Fixtures::command($fixture);
+        match ($change) {
+            'email' => DB::table('users')->where('id', $fixture['requester']->id)->update(['email_verified_at' => null]),
+            'eligibility' => DB::table('users')->where('id', $fixture['requester']->id)->update(['eligibility_state' => 'withdrawn', 'eligibility_confirmed_by' => null, 'eligibility_confirmed_at' => null]),
+            'membership' => DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['withdrawn_at' => now()->utc()->format('Y-m-d H:i:s.u')]),
+            'confirmation' => DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['confirmed_by' => null, 'confirmed_at' => null]),
+            'affiliation' => DB::table('affiliations')->where('id', $fixture['affiliation'])->update(['active' => false]),
+        };
+        Gate::before(fn () => true);
+        $before = Fixtures::state();
+        $this->assertStatus(403, fn () => $this->service()->submit($fixture['requester'], $command));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public static function authorityChanges(): array
+    {
+        return array_map(fn ($value) => [$value], ['email', 'eligibility', 'membership', 'confirmation', 'affiliation']);
+    }
+
+    public function test_another_requesters_membership_is_rejected(): void
+    {
+        $fixture = Fixtures::make();
+        [, $membership] = Fixtures::additionalRequester($fixture['reviewer'], $fixture['affiliation']);
+        $this->assertStatus(403, fn () => $this->service()->preview($fixture['requester'], [...$fixture['input'], 'user_affiliation_id' => $membership]));
+        $this->assertDatabaseCount('reservation_groups', 0);
+    }
+
+    public function test_retirement_after_review_blocks_submission_without_rewriting_existing_history(): void
+    {
+        $fixture = Fixtures::make();
+        $command = Fixtures::command($fixture);
+        DB::table('resources')->where('id', $fixture['room'])->update(['retired_at' => now()->utc()->format('Y-m-d H:i:s.u')]);
+        $before = Fixtures::state();
+        $this->assertStatus(409, fn () => $this->service()->submit($fixture['requester'], $command));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_an_equipment_resource_cannot_enter_the_room_submission_service(): void
+    {
+        $fixture = Fixtures::make();
+        $equipment = (string) DB::table('resources')->insertGetId([
+            'kind' => 'equipment', 'label' => 'Synthetic type boundary', 'total_qty' => 1, 'unavailable_on_hand' => 0,
+        ]);
+        $this->assertStatus(404, fn () => $this->service()->preview($fixture['requester'], [...$fixture['input'], 'resource_id' => $equipment]));
+        $this->assertDatabaseCount('reservation_groups', 0);
+    }
+
+    #[DataProvider('revisionChanges')]
+    public function test_stale_reviewed_revisions_are_rejected_without_partial_writes(string $table, string $field): void
+    {
+        $fixture = Fixtures::make();
+        $command = Fixtures::command($fixture);
+        DB::table($table)->increment($field);
+        $before = Fixtures::state();
+        $this->assertStatus(409, fn () => $this->service()->submit($fixture['requester'], $command));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public static function revisionChanges(): array
+    {
+        return [['users', 'identity_revision'], ['affiliations', 'revision'], ['resources', 'version'],
+            ['terms', 'revision'], ['system_settings', 'config_revision'], ['system_settings', 'calendar_revision']];
+    }
+
+    #[DataProvider('invalidInputs')]
+    public function test_invalid_or_protected_inputs_do_not_create_records(array $overrides): void
+    {
+        $fixture = Fixtures::make();
+        $before = Fixtures::state();
+        try {
+            $this->service()->preview($fixture['requester'], array_replace($fixture['input'], $overrides));
+            $this->fail('Invalid booking input was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertNotEmpty($exception->errors());
+        }
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public static function invalidInputs(): array
+    {
+        return [
+            'off-grid start' => [['start_time' => '09:10']], 'off-grid end' => [['end_time' => '10:15']],
+            'seconds' => [['start_time' => '09:00:01']], 'reversed' => [['end_time' => '08:30']],
+            'too early' => [['start_time' => '06:30']], 'too late' => [['end_time' => '19:30']],
+            'over eight hours' => [['start_time' => '07:00', 'end_time' => '15:30']],
+            'invalid calendar date' => [['date' => '2026-11-31']], 'Sunday' => [['date' => '2026-11-22']],
+            'outside term' => [['date' => '2027-01-01']], 'empty purpose' => [['purpose' => '   ']],
+            'forged owner' => [['requester_id' => '999']], 'forged approval' => [['decision_state' => 'approved']],
+            'equipment quantity' => [['requested_qty' => '2']], 'recurrence' => [['repeat' => 'weekly']],
+        ];
+    }
+
+    public function test_exact_filing_cutoff_passes_but_the_following_instant_fails(): void
+    {
+        $fixture = Fixtures::make();
+        $this->travelTo(CarbonImmutable::parse('2026-11-17 09:00:00', 'UTC'));
+        $this->service()->preview($fixture['requester'], $fixture['input']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-17 09:00:00.000001', 'UTC'));
+        $this->expectException(ValidationException::class);
+        $this->service()->preview($fixture['requester'], $fixture['input']);
+    }
+
+    public function test_holidays_change_the_working_day_deadline_and_closures_block_the_interval(): void
+    {
+        $fixture = Fixtures::make();
+        DB::table('calendar_exceptions')->insert(['term_id' => $fixture['term'], 'kind' => 'holiday',
+            'starts_at' => '2026-11-16 16:00:00.000000', 'ends_at' => '2026-11-17 16:00:00.000000', 'reason' => 'Synthetic holiday']);
+        $preview = $this->service()->preview($fixture['requester'], $fixture['input']);
+        $this->assertSame('2026-11-16 09:00:00', substr($preview['filing_deadline'], 0, 19));
+        DB::table('calendar_exceptions')->insert(['term_id' => $fixture['term'], 'resource_id' => $fixture['room'], 'kind' => 'closure',
+            'starts_at' => '2026-11-20 01:30:00.000000', 'ends_at' => '2026-11-20 02:30:00.000000', 'reason' => 'Synthetic closure']);
+        $this->expectException(ValidationException::class);
+        $this->service()->preview($fixture['requester'], $fixture['input']);
+    }
+
+    public function test_overlap_is_rejected_and_adjacent_booking_is_allowed(): void
+    {
+        $fixture = Fixtures::make();
+        $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        $before = Fixtures::state();
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], $fixture['input']));
+        $this->assertSame($before, Fixtures::state());
+        $this->service()->submit($fixture['requester'], Fixtures::command($fixture, ['start_time' => '10:00', 'end_time' => '11:00']));
+        $this->assertDatabaseCount('room_claims', 4);
+    }
+
+    public function test_active_classes_block_submission_even_without_a_class_claim_fixture(): void
+    {
+        $fixture = Fixtures::make();
+        DB::table('class_blocks')->insert(['import_id' => $fixture['import'], 'resource_id' => $fixture['room'],
+            'starts_at' => '2026-11-20 01:00:00.000000', 'ends_at' => '2026-11-20 02:00:00.000000']);
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], $fixture['input']));
+        $this->assertDatabaseCount('reservation_groups', 0);
+    }
+
+    public function test_submit_replay_rechecks_authority_and_rejects_changed_payload(): void
+    {
+        $fixture = Fixtures::make();
+        $command = Fixtures::command($fixture);
+        $first = $this->service()->submit($fixture['requester'], $command);
+        $before = Fixtures::state();
+        $again = $this->service()->submit($fixture['requester'], $command);
+        $this->assertTrue($again['replayed']);
+        $this->assertSame($first['group_id'], $again['group_id']);
+        $this->assertSame($before, Fixtures::state());
+        $this->assertStatus(409, fn () => $this->service()->submit($fixture['requester'], [...$command, 'purpose' => 'Different payload']));
+        DB::table('users')->where('id', $fixture['requester']->id)->update(['email_verified_at' => null]);
+        $this->assertStatus(403, fn () => $this->service()->submit($fixture['requester'], $command));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_shared_pending_quota_counts_equipment_and_releases_a_fully_cancelled_group(): void
+    {
+        $fixture = Fixtures::make();
+        $equipment = (string) DB::table('resources')->insertGetId(['kind' => 'equipment', 'label' => 'Synthetic Camera', 'total_qty' => 10, 'unavailable_on_hand' => 0]);
+        for ($i = 0; $i < 3; $i++) {
+            Fixtures::storedGroup($fixture, ['resource_id' => $equipment]);
+        }
+        $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], $fixture['input']));
+        $group = DB::table('reservation_groups')->orderBy('id')->first();
+        DB::table('reservation_occurrences')->where('group_id', $group->id)->update(['state' => 'cancelled']);
+        $this->assertSame('pending', $this->service()->submit($fixture['requester'], Fixtures::command($fixture))['state']);
+    }
+
+    public function test_owner_rights_survive_email_eligibility_and_membership_changes(): void
+    {
+        $fixture = Fixtures::make();
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        DB::table('users')->where('id', $fixture['requester']->id)->update(['email_verified_at' => null, 'eligibility_state' => 'withdrawn',
+            'eligibility_confirmed_by' => null, 'eligibility_confirmed_at' => null]);
+        DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['withdrawn_at' => now()->utc()->format('Y-m-d H:i:s.u')]);
+        $this->actingAs($fixture['requester']->fresh());
+        foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $route) {
+            $this->get(route($route, $result['group_id']))->assertOk();
+        }
+        $this->get(route('reservations.index'))->assertOk();
+        $this->get(route('reservations.create'))->assertRedirect(route('verification.notice'));
+        $cancel = ['expected_version' => '0', 'reason' => 'Synthetic cancellation', 'idempotency_key' => (string) Str::uuid()];
+        $this->post(route('reservations.cancel', $result['group_id']), $cancel)->assertRedirect(route('reservations.show', $result['group_id']));
+        $this->assertDatabaseCount('room_claims', 0);
+        $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $result['group_id'], 'state' => 'cancelled']);
+        $this->assertTrue($this->service()->cancel($fixture['requester'], $result['group_id'], $cancel)['replayed']);
+    }
+
+    public function test_other_users_cannot_read_print_or_cancel_even_with_a_blanket_gate(): void
+    {
+        $fixture = Fixtures::make();
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        Gate::before(fn () => true);
+        $before = Fixtures::state();
+        $this->actingAs($fixture['reviewer']);
+        foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $route) {
+            $response = $this->get(route($route, $result['group_id']));
+            $this->assertContains($response->status(), [403, 404]);
+            $response->assertDontSee($fixture['input']['purpose']);
+        }
+        $response = $this->post(route('reservations.cancel', $result['group_id']), ['expected_version' => '0', 'reason' => 'Unauthorized', 'idempotency_key' => (string) Str::uuid()]);
+        $this->assertContains($response->status(), [403, 404]);
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_letter_escapes_text_and_preserves_saved_resource_and_signatory_names(): void
+    {
+        $fixture = Fixtures::make();
+        $originalRoom = DB::table('resources')->where('id', $fixture['room'])->value('label');
+        $originalAffiliation = DB::table('affiliations')->where('id', $fixture['affiliation'])->value('name');
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture, ['purpose' => '<script>alert(1)</script>']));
+        DB::table('resources')->where('id', $fixture['room'])->update(['label' => 'Renamed Room']);
+        DB::table('affiliations')->where('id', $fixture['affiliation'])->update(['name' => 'Renamed Circle', 'adviser_or_head_name' => 'Replacement Signatory']);
+        $before = Fixtures::state();
+        $this->actingAs($fixture['requester'])->get(route('reservations.letter', $result['group_id']))->assertOk()
+            ->assertSee($originalRoom)->assertSee($originalAffiliation)->assertSee('Synthetic Adviser')
+            ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)->assertDontSee('<script>alert(1)</script>', false);
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_shared_availability_hides_requester_and_purpose(): void
+    {
+        $fixture = Fixtures::make();
+        $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        $this->actingAs($fixture['reviewer'])->get(route('availability.rooms', ['resource_id' => $fixture['room'], 'week' => '2026-11-16']))
+            ->assertOk()->assertDontSee($fixture['requester']->email)->assertDontSee($fixture['input']['purpose']);
+    }
+
+    public function test_expiry_releases_pending_claims_once_and_preserves_approved_claims(): void
+    {
+        $fixture = Fixtures::make();
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        [$approved, $occurrence] = Fixtures::storedGroup($fixture, ['decision_state' => 'approved'],
+            ['state' => 'approved', 'starts_at' => '2026-11-20 02:00:00.000000', 'ends_at' => '2026-11-20 02:30:00.000000']);
+        DB::table('room_claims')->insert(['resource_id' => $fixture['room'], 'slot_start' => '2026-11-20 02:00:00.000000', 'occurrence_id' => $occurrence]);
+        $this->travelTo(CarbonImmutable::parse('2026-11-20 01:00:00', 'UTC'));
+        $this->service()->expire();
+        $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $result['group_id'], 'state' => 'expired']);
+        $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $approved, 'state' => 'approved']);
+        $this->assertDatabaseCount('room_claims', 1);
+        $before = Fixtures::state();
+        $this->service()->expire();
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_submission_cleans_expired_future_claims_without_waiting_for_the_scheduler(): void
+    {
+        $fixture = Fixtures::make();
+        [$group, $occurrence] = Fixtures::storedGroup($fixture, [
+            'fixed_expiry' => '2026-11-16 07:00:00.000000', 'pending_reminder_at' => '2026-11-12 01:00:00.000000',
+        ], ['starts_at' => '2026-11-16 07:00:00.000000', 'ends_at' => '2026-11-16 08:00:00.000000']);
+        $later = (string) DB::table('reservation_occurrences')->insertGetId([
+            'group_id' => $group, 'sequence' => 2, 'starts_at' => '2026-11-20 01:00:00.000000',
+            'ends_at' => '2026-11-20 02:00:00.000000', 'state' => 'pending',
+        ]);
+        foreach (['2026-11-20 01:00:00.000000', '2026-11-20 01:30:00.000000'] as $slot) {
+            DB::table('room_claims')->insert([
+                'resource_id' => $fixture['room'], 'slot_start' => $slot,
+                'occurrence_id' => $later, 'pending_expires_at' => '2026-11-16 07:00:00.000000',
+            ]);
+        }
+        $before = Fixtures::state();
+        $command = Fixtures::command($fixture);
+        $this->assertSame($before, Fixtures::state());
+        $result = $this->service()->submit($fixture['requester'], $command);
+        $this->assertSame('pending', $result['state']);
+        $this->assertDatabaseHas('reservation_occurrences', ['id' => $occurrence, 'state' => 'expired']);
+        $this->assertDatabaseHas('reservation_occurrences', ['id' => $later, 'state' => 'expired']);
+        $this->assertDatabaseCount('room_claims', 2);
+        $this->assertDatabaseMissing('room_claims', ['occurrence_id' => $later]);
+    }
+
+    public function test_cancellation_at_the_start_is_denied_and_a_stale_version_does_not_release_claims(): void
+    {
+        $fixture = Fixtures::make();
+        $result = $this->service()->submit($fixture['requester'], Fixtures::command($fixture));
+        $before = Fixtures::state();
+        $input = ['expected_version' => '1', 'reason' => 'Synthetic cancellation', 'idempotency_key' => (string) Str::uuid()];
+        $this->assertStatus(409, fn () => $this->service()->cancel($fixture['requester'], $result['group_id'], $input));
+        $this->travelTo(CarbonImmutable::parse('2026-11-20 01:00:00', 'UTC'));
+        $this->assertStatus(409, fn () => $this->service()->cancel($fixture['requester'], $result['group_id'], [...$input, 'expected_version' => '0']));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    private function service(): RoomReservationService
+    {
+        return app(RoomReservationService::class);
+    }
+
+    private function assertStatus(int $status, Closure $action): void
+    {
+        try {
+            $action();
+            $this->fail('A forbidden or conflicting reservation operation was accepted.');
+        } catch (HttpExceptionInterface $exception) {
+            $this->assertSame($status, $exception->getStatusCode());
+        }
+    }
+}

@@ -19,6 +19,12 @@
                         {{ __('Your account eligibility requires administrator review.') }}
                     @endif
 
+                    <p class="mt-4"><a href="{{ route('availability.rooms') }}" class="text-sm underline text-indigo-700">{{ __('View room availability') }}</a></p>
+                    <p class="mt-4"><a href="{{ route('reservations.index') }}" class="text-sm underline text-indigo-700">{{ __('My reservations') }}</a></p>
+                    @if (app(\App\Services\CurrentAdministrativeAccess::class)->allows(auth()->user(), 'resource.manage'))
+                        <p class="mt-4"><a href="{{ route('rooms.index') }}" class="text-sm underline text-indigo-700">{{ __('Manage room catalog') }}</a></p>
+                    @endif
+
                     @if (app(\App\Services\EligibilityAccess::class)->allows(auth()->user()))
                         <p class="mt-4">
                             <a href="{{ route('eligibility.index') }}" class="text-sm underline text-indigo-700">
