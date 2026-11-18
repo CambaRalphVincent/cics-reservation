@@ -13,8 +13,12 @@ The current task is single-occurrence room approval and rejection on
 Increment A checkpoint `e8e804c1636c6cd83979bfca5d2e4c9c1dfd43ef`.
 See the [decision workflow](README.md#increment-b-room-approval-and-rejection)
 for the agreed paper rule, independent room assignments and owner-run verification.
-The focused and full SQLite/MySQL runs passed. The Increment B browser
-walkthrough is pending.
+The owner confirmed clean implementation commit `0d96b521e9a69ab02a0c5ad9481568ddd42ff96d`.
+The focused and full SQLite/MySQL results and the separate-account local
+walkthrough are recorded in the [18 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026).
+It links the test transcripts and browser evidence for approval, rejection,
+requester-visible reasons and local log transport. Formal UAT, role/scope
+administration, publication and merge remain open.
 
 ## Earlier Increment A checkpoint
 

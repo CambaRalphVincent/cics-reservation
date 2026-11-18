@@ -49,9 +49,20 @@ The owner's full regression summaries on 18 November reported:
 
 The supplied transcript starts partway through the SQLite run and includes both
 profiles' summaries and exit codes. It omits the opening command and does not
-identify the exact source revision at execution time. The Increment B browser
-walkthrough with separate synthetic requester and approver accounts is pending.
-Earlier Increment A evidence follows.
+identify the exact source revision at execution time.
+
+On 18 November 2026 the owner confirmed clean implementation commit
+`0d96b521e9a69ab02a0c5ad9481568ddd42ff96d` on `feature/room-booking-increment-b`.
+In the local walkthrough, Demo Administrator reviewed Demo Room A using explicit
+view and decision assignments. Demo Requester saw one Approved and two Rejected
+requests, including the recorded rejection reasons. Weekly availability showed
+the approved 09:00–10:00 commitment on 26 November. The manual processor
+accepted six notifications through the log transport and both rejected request
+pages showed Sent. The native picker’s minute selection remains open.
+
+The [18 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
+links the implementation, tests and browser evidence, with their verification
+limits. Earlier Increment A evidence follows.
 
 Previous implementation: [Room booking Increment A](#room-booking-increment-a--17-november-2026),
 with single-occurrence room requests, owner screens and additive storage.
@@ -101,8 +112,10 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development: Increment A local demo documented**.
-The owner confirmed implementation commit `b6de7cc` and later clean print-fix
+The project is in **Development**. The [Increment B checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
+records independent room decisions, requester history and local notification processing.
+
+For Increment A, the owner confirmed implementation commit `b6de7cc` and later clean print-fix
 commit `16b85452bf650e329cbbb1a5a1132b930e4363ea`. The
 [implementation checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
 retains the full SQLite/MySQL regression results and evidence limits. The
@@ -118,8 +131,8 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-Complete authorization, staff decisions, equipment workflows and deployment
-readiness are not implied. The leader coordinates the remaining feature work.
+Role/scope administration, equipment workflows and deployment readiness remain open.
+The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517` (PR #2 merge), then created
