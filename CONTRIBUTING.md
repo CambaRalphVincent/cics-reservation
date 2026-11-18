@@ -8,6 +8,16 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 
 ## Current room workflow task
 
+The current task is single-occurrence room approval and rejection on
+`feature/room-booking-increment-b`, branched from the owner-confirmed clean
+Increment A checkpoint `e8e804c1636c6cd83979bfca5d2e4c9c1dfd43ef`.
+See the [decision workflow](README.md#increment-b-room-approval-and-rejection)
+for the agreed paper rule, independent room assignments and owner-run verification.
+The focused and full SQLite/MySQL runs passed. The Increment B browser
+walkthrough is pending.
+
+## Earlier Increment A checkpoint
+
 Room booking Increment A is implemented on the owner-created
 `feature/room-booking-increment-a`, from clean baseline
 `adb487f12f864ba12f9677eb274ad95109481f18`. It includes additive booking storage,

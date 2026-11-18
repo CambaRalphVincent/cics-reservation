@@ -5,6 +5,7 @@ use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomCatalogController;
+use App\Http\Controllers\RoomDecisionController;
 use App\Http\Controllers\RoomReservationController;
 use Illuminate\Support\Facades\Route;
 
@@ -93,6 +94,14 @@ Route::middleware('auth')->group(function () {
         ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.cancel-preview');
     Route::post('/reservations/{reservation}/cancel', [RoomReservationController::class, 'cancel'])
         ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-write')->name('reservations.cancel');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('staff/room-decisions')->name('staff.room-decisions.')->group(function () {
+    Route::get('/', [RoomDecisionController::class, 'index'])->middleware('throttle:room-decision-read')->name('index');
+    Route::get('/{reservation}', [RoomDecisionController::class, 'show'])->where('reservation', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-decision-read')->name('show');
+    Route::post('/{reservation}', [RoomDecisionController::class, 'update'])->where('reservation', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-decision-write')->name('update');
 });
 
 require __DIR__.'/auth.php';

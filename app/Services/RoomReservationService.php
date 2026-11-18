@@ -107,6 +107,134 @@ class RoomReservationService
         }, 3);
     }
 
+    public function decide(User $actor, string $groupId, array $input): array
+    {
+        $this->validateId($groupId);
+        $data = $this->validateDecision($input);
+        $actorId = (string) $actor->getRawOriginal('id');
+        $hash = $this->hash(['group_id' => $groupId, ...$data]);
+
+        return DB::transaction(function () use ($groupId, $actorId, $data, $hash): array {
+            // The initial read discovers immutable parents only. Every decision below
+            // uses current locking reads, including after a MySQL snapshot or lock wait.
+            $parents = DB::table('reservation_groups')->where('id', $groupId)->first(['term_id', 'resource_id', 'requester_id', 'policy_version_id']);
+            abort_if($parents === null, 404);
+            $settings = DB::table('system_settings')->where('id', 1)->sharedLock()->first();
+            $term = DB::table('terms')->where('id', $parents->term_id)->sharedLock()->firstOrFail();
+            $savedPolicy = $data['decision'] === 'approve'
+                ? DB::table('policy_versions')->where('id', $parents->policy_version_id)->sharedLock()->firstOrFail() : null;
+            $users = User::query()->whereIn('id', [$actorId, $parents->requester_id])->orderBy('id')->lockForUpdate()->get();
+            $reviewer = $users->first(fn ($user) => (string) $user->getRawOriginal('id') === $actorId);
+            $reviewer?->setKeyType('string');
+            $room = DB::table('resources')->where('id', $parents->resource_id)->lockForUpdate()->first();
+            abort_unless($reviewer !== null && $room?->kind === 'room', 404);
+            $scope = app(RoomDecisionAccess::class)->scope($reviewer, (string) $room->id, RoomDecisionAccess::DECIDE, true);
+            abort_if($scope === null, 404);
+            $group = DB::table('reservation_groups')->where('id', $groupId)->lockForUpdate()->firstOrFail();
+            abort_unless((string) $group->id === $groupId && (string) $group->resource_id === (string) $room->id
+                && (string) $group->term_id === (string) $term->id
+                && (string) $group->requester_id === (string) $parents->requester_id
+                && (string) $group->policy_version_id === (string) $parents->policy_version_id, 404);
+            abort_if((string) $group->requester_id === $actorId, 403, 'An independent assigned approver must decide this request.');
+            $occurrences = DB::table('reservation_occurrences')->where('group_id', $groupId)->orderBy('id')->limit(2)->lockForUpdate()->get();
+            abort_unless($occurrences->count() === 1, 409, 'This review is for a single room occurrence.');
+            $occurrence = $occurrences->first();
+
+            if ($result = $this->replay($actorId, 'reservation.decide', $data, $hash)) {
+                return $result;
+            }
+            abort_unless($settings !== null && $data['expected_version'] === (string) $group->version
+                && $data['expected_scope_revision'] === (string) $scope->revision
+                && $data['expected_term_revision'] === (string) $term->revision
+                && $data['expected_config_revision'] === (string) $settings->config_revision
+                && $data['expected_calendar_revision'] === (string) $settings->calendar_revision,
+                409, 'The request or its review context changed. Review it again.');
+            abort_unless($group->decision_state === 'pending' && $occurrence->state === 'pending', 409, 'This request is no longer pending.');
+            $expiry = RoomBookingPolicy::utc($group->fixed_expiry);
+            $now = CarbonImmutable::now('UTC');
+            abort_if($now >= $expiry, 409, 'The pending hold has expired.');
+
+            $before = $this->eventSnapshot($group);
+            $nextVersion = $this->nextVersion($group);
+            $claims = DB::table('room_claims')->where('occurrence_id', $occurrence->id);
+            $approved = $data['decision'] === 'approve';
+            if ($approved) {
+                $this->assertSupportedPolicy($savedPolicy);
+                $this->checkApproval($group, $occurrence, $room, $term, $now);
+                $claims->update(['pending_expires_at' => null]);
+            } else {
+                $claims->delete();
+            }
+            $group->decision_state = $approved ? 'approved' : 'rejected';
+            $group->version = $nextVersion;
+            DB::table('reservation_groups')->where('id', $groupId)->update(['decision_state' => $group->decision_state, 'version' => $nextVersion]);
+            DB::table('reservation_occurrences')->where('id', $occurrence->id)->update(['state' => $group->decision_state]);
+            $this->record($actorId, $group, 'reservation.'.$group->decision_state, $before, $data['reason'], [
+                'paper_reviewed' => $data['paper_reviewed'], 'actor_name' => $reviewer->name,
+            ]);
+            $result = ['group_id' => $groupId, 'state' => $group->decision_state, 'version' => (string) $nextVersion];
+            $this->receipt($actorId, 'reservation.decide', $data, $hash, $result);
+            // A wait on any late write rolls back the entire decision at the boundary.
+            abort_if(CarbonImmutable::now('UTC') >= $expiry, 409, 'The pending hold has expired.');
+
+            return [...$result, 'replayed' => false];
+        }, 3);
+    }
+
+    private function validateDecision(array $input): array
+    {
+        $revision = ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'];
+        $rules = [
+            'decision' => ['required', 'string', 'in:approve,reject'],
+            'paper_reviewed' => ['required_if:decision,approve', 'nullable', 'string', 'in:1'],
+            'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:1000'],
+            'expected_version' => $revision, 'expected_scope_revision' => $revision,
+            'expected_term_revision' => $revision, 'expected_calendar_revision' => $revision,
+            'expected_config_revision' => $revision, 'idempotency_key' => $this->keyRules(),
+        ];
+        $this->rejectUnknown($input, array_keys($rules));
+        if (is_string($input['reason'] ?? null)) {
+            $input['reason'] = Str::trim($input['reason']);
+        }
+        $data = Validator::make($input, $rules)->validate();
+        $data['paper_reviewed'] = ($data['paper_reviewed'] ?? null) === '1';
+        $data['reason'] = ($data['reason'] ?? '') === '' ? null : $data['reason'];
+
+        return $data;
+    }
+
+    private function checkApproval(object $group, object $occurrence, object $room, object $term, CarbonImmutable $now): void
+    {
+        // Use the request's saved term and interval. Filing deadlines and requester
+        // admission checks applied at submission; the live safety checks still apply.
+        $import = DB::table('schedule_imports')->where('id', $term->active_import_id)->where('term_id', $term->id)
+            ->where('state', 'active')->whereNotNull('validated_at')->sharedLock()->first();
+        abort_if($import === null, 409, 'A reviewed timetable for the request term is required.');
+        $this->assertReviewedRoom($import, (string) $room->id);
+        $start = RoomBookingPolicy::utc($occurrence->starts_at);
+        $end = RoomBookingPolicy::utc($occurrence->ends_at);
+        abort_if($now >= $start, 409, 'The saved room interval has started.');
+        $exceptions = $this->exceptions((string) $term->id, (string) $room->id);
+        $errors = app(RoomBookingPolicy::class)->intervalErrors($start, $end, $term, $exceptions);
+        if ($errors !== []) {
+            abort(409, reset($errors));
+        }
+        $times = ['starts_at' => $occurrence->starts_at, 'ends_at' => $occurrence->ends_at];
+        $this->checkAvailability($room, $import, $times, $now, (string) $occurrence->id);
+
+        // Fail closed if the saved hold has a gap, an extra slot or a different
+        // expiry. Converting these locked rows in place preserves the commitment.
+        $expected = $this->slots($occurrence->starts_at, $occurrence->ends_at);
+        $claims = DB::table('room_claims')->where('occurrence_id', $occurrence->id)->orderBy('slot_start')->limit(17)->lockForUpdate()->get();
+        abort_unless($claims->count() === count($expected), 409, 'The saved room hold is incomplete.');
+        foreach ($claims as $i => $claim) {
+            abort_unless((string) $claim->resource_id === (string) $room->id && $claim->class_block_id === null
+                && RoomBookingPolicy::stamp(RoomBookingPolicy::utc($claim->slot_start)) === $expected[$i]
+                && $claim->pending_expires_at !== null && RoomBookingPolicy::utc($claim->pending_expires_at)->equalTo(RoomBookingPolicy::utc($group->fixed_expiry)),
+                409, 'The saved room hold differs from the request.');
+        }
+    }
+
     public function cancel(User $actor, string $groupId, array $input): array
     {
         $rules = [
@@ -243,14 +371,19 @@ class RoomReservationService
         abort_unless($import !== null && (string) $import->term_id === (string) $term->id && $import->state === 'active'
             && $import->validated_at !== null && RoomBookingPolicy::utc($term->starts_at) < RoomBookingPolicy::utc($term->ends_at),
             409, 'An explicitly reviewed active timetable is required.');
+        $this->assertSupportedPolicy($policy);
+
+        return [$settings, $term, $policy, $import];
+    }
+
+    private function assertSupportedPolicy(object $policy): void
+    {
         $rules = json_decode($policy->rules, true, 512, JSON_THROW_ON_ERROR);
         abort_unless($policy->code === RoomBookingPolicy::CODE && is_array($rules)
             && count($rules) === count(RoomBookingPolicy::rules()), 409, 'The policy version is unsupported.');
         foreach (RoomBookingPolicy::rules() as $name => $value) {
             abort_unless(array_key_exists($name, $rules) && $rules[$name] === $value, 409, 'The policy version requires review.');
         }
-
-        return [$settings, $term, $policy, $import];
     }
 
     private function assertReviewedRoom(object $import, string $roomId): void
@@ -300,17 +433,20 @@ class RoomReservationService
         return $exceptions->reject(fn ($exception) => in_array((string) $exception->id, $superseded, true))->values()->all();
     }
 
-    private function checkAvailability(object $resource, object $import, array $times, CarbonImmutable $now): void
+    private function checkAvailability(object $resource, object $import, array $times, CarbonImmutable $now, ?string $ownOccurrence = null): void
     {
         // Read active class rows as well as physical claims: missing class claims
         // in a manually provisioned baseline must never allow a conflicting booking.
         $classConflict = DB::table('class_blocks')->where('import_id', $import->id)->where('resource_id', $resource->id)
             ->where('starts_at', '<', $times['ends_at'])->where('ends_at', '>', $times['starts_at'])->sharedLock()->limit(1)->get(['id'])->isNotEmpty();
         $claimConflict = DB::table('room_claims')->where('resource_id', $resource->id)
+            ->when($ownOccurrence !== null, fn ($query) => $query->where(fn ($rows) => $rows
+                ->whereNull('occurrence_id')->orWhere('occurrence_id', '<>', $ownOccurrence)))
             ->where('slot_start', '>=', $times['starts_at'])->where('slot_start', '<', $times['ends_at'])
             ->where(fn ($query) => $query->whereNull('pending_expires_at')->orWhere('pending_expires_at', '>', RoomBookingPolicy::stamp($now)))
             ->sharedLock()->limit(1)->get(['resource_id'])->isNotEmpty();
         $bookingConflict = DB::table('reservation_occurrences as o')->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
+            ->when($ownOccurrence !== null, fn ($query) => $query->where('o.id', '<>', $ownOccurrence))
             ->where('g.resource_id', $resource->id)->where('o.starts_at', '<', $times['ends_at'])->where('o.ends_at', '>', $times['starts_at'])
             ->where(fn ($query) => $query->where('o.state', 'approved')->orWhere(fn ($pending) => $pending
                 ->where('o.state', 'pending')->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))))
@@ -472,14 +608,14 @@ class RoomReservationService
                 'starts_at' => $row->starts_at, 'ends_at' => $row->ends_at, 'state' => $row->state])->all()];
     }
 
-    private function record(?string $actorId, object $group, string $event, ?array $before, ?string $reason): void
+    private function record(?string $actorId, object $group, string $event, ?array $before, ?string $reason, array $evidence = []): void
     {
         $key = (string) Str::uuid();
         $timestamp = RoomBookingPolicy::stamp(CarbonImmutable::now('UTC'));
         DB::table('audit_events')->insert([
             'event_key' => $key, 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
             'event_type' => $event, 'before' => json_encode($before, JSON_THROW_ON_ERROR),
-            'after' => json_encode($this->eventSnapshot($group), JSON_THROW_ON_ERROR),
+            'after' => json_encode([...$this->eventSnapshot($group), ...$evidence], JSON_THROW_ON_ERROR),
             'reason' => $reason, 'recorded_at' => $timestamp,
         ]);
         $audit = DB::table('audit_events')->where('event_key', $key)->firstOrFail();

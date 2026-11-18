@@ -11,9 +11,11 @@ use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\Support\RoomBookingFixtures;
+use Tests\Support\RoomDecisionFixtures;
 use Tests\TestCase;
 
 // Physical commits are necessary: a Feature-wide wrapping transaction must not
@@ -54,6 +56,37 @@ class RoomReservationOutboxTest extends TestCase
         $this->assertSame($business, $this->businessState());
         $this->assertSame(['sent' => 0, 'failed' => 0, 'suppressed' => 0, 'skipped' => 0], app(RoomReservationOutbox::class)->deliver());
         $this->assertCount(1, $transport->messages());
+    }
+
+    public static function decisions(): array
+    {
+        return [['approve', 'Approved'], ['reject', 'Rejected']];
+    }
+
+    #[DataProvider('decisions')]
+    public function test_decision_notice_uses_the_saved_outcome_and_keeps_review_details_private(string $decision, string $status): void
+    {
+        $fixture = RoomDecisionFixtures::pending();
+        $transport = $this->transport();
+        $outbox = app(RoomReservationOutbox::class);
+        $this->assertSame(1, $outbox->deliver()['sent']);
+        $transport->flush();
+
+        $reason = 'Private synthetic paper review details.';
+        $command = RoomDecisionFixtures::command($decision, ['reason' => $reason]);
+        $service = app(RoomReservationService::class);
+        $service->decide($fixture['reviewer'], $fixture['group'], $command);
+        $service->decide($fixture['reviewer'], $fixture['group'], $command);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver()['sent']);
+        $this->assertSame(0, $outbox->deliver()['sent']);
+        $this->assertCount(1, $transport->messages());
+
+        $message = $transport->messages()->first()->getOriginalMessage();
+        $this->assertSame($fixture['requester']->email, $message->getTo()[0]->getAddress());
+        $this->assertStringContainsString($status, $message->getTextBody());
+        $this->assertStringNotContainsString($reason, $message->getTextBody());
+        $this->assertStringNotContainsString($fixture['input']['purpose'], $message->getTextBody());
     }
 
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void

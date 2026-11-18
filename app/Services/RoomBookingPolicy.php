@@ -30,22 +30,9 @@ class RoomBookingPolicy
     {
         $start = $this->localDateTime($input['date'], $input['start_time']);
         $end = $this->localDateTime($input['date'], $input['end_time']);
-        if ($end <= $start || $start->isSunday() || $start->format('H:i') < '07:00'
-            || $end->format('H:i') > '19:00' || $start->diffInMinutes($end) > 480) {
-            $this->invalid('end_time', 'Room use must be on one Monday–Saturday date, within 07:00–19:00 Manila, for no more than eight hours.');
-        }
-        if ($start->minute % 30 !== 0 || $end->minute % 30 !== 0) {
-            $this->invalid('start_time', 'Room times must be at :00 or :30. Times are never rounded.');
-        }
-        if ($start < self::utc($term->starts_at) || $end > self::utc($term->ends_at)) {
-            $this->invalid('date', 'The entire interval must fit inside the active term.');
-        }
-        foreach ($exceptions as $exception) {
-            // Exam dates exclude recurring dates; this first increment accepts one occurrence.
-            if (in_array($exception->kind, ['holiday', 'closure'], true)
-                && $start < self::utc($exception->ends_at) && $end > self::utc($exception->starts_at)) {
-                $this->invalid('date', 'This interval overlaps a configured holiday or closure.');
-            }
+        $errors = $this->intervalErrors($start, $end, $term, $exceptions);
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
         $deadline = $this->workingDateBefore($start, 3, $exceptions)->setTime(17, 0);
         if ($now > $deadline) {
@@ -59,6 +46,33 @@ class RoomBookingPolicy
             'fixed_expiry' => self::stamp($start),
             'pending_reminder_at' => self::stamp($this->workingDateBefore($start, 2, $exceptions)->setTime(9, 0)),
         ];
+    }
+
+    /** @return array<string, string> The first invalid schedule field, if any. */
+    public function intervalErrors(CarbonImmutable $start, CarbonImmutable $end, object $term, array $exceptions): array
+    {
+        $start = $start->setTimezone('Asia/Manila');
+        $end = $end->setTimezone('Asia/Manila');
+        if ($end <= $start || ! $start->isSameDay($end) || $start->isSunday() || $start->format('H:i') < '07:00'
+            || $end->format('H:i') > '19:00' || $start->diffInMinutes($end) > 480) {
+            return ['end_time' => 'Room use must be on one Monday–Saturday date, within 07:00–19:00 Manila, for no more than eight hours.'];
+        }
+        $halfHours = ['00:00.000000', '30:00.000000'];
+        if (! in_array($start->format('i:s.u'), $halfHours, true) || ! in_array($end->format('i:s.u'), $halfHours, true)) {
+            return ['start_time' => 'Room times must be at :00 or :30. Times are never rounded.'];
+        }
+        if ($start < self::utc($term->starts_at) || $end > self::utc($term->ends_at)) {
+            return ['date' => 'The entire interval must fit inside the request term.'];
+        }
+        foreach ($exceptions as $exception) {
+            // Exam dates alone do not block a single occurrence.
+            if (in_array($exception->kind, ['holiday', 'closure'], true)
+                && $start < self::utc($exception->ends_at) && $end > self::utc($exception->starts_at)) {
+                return ['date' => 'This interval overlaps a configured holiday or closure.'];
+            }
+        }
+
+        return [];
     }
 
     public function localDateTime(string $date, string $time): CarbonImmutable

@@ -21,6 +21,12 @@
 
                     <p class="mt-4"><a href="{{ route('availability.rooms') }}" class="text-sm underline text-indigo-700">{{ __('View room availability') }}</a></p>
                     <p class="mt-4"><a href="{{ route('reservations.index') }}" class="text-sm underline text-indigo-700">{{ __('My reservations') }}</a></p>
+                    @if (session('room_decision_status'))
+                        <p class="mt-4 text-green-700" role="status">{{ session('room_decision_status') }}</p>
+                    @endif
+                    @if (app(\App\Services\RoomDecisionAccess::class)->canOpenQueue(auth()->user()))
+                        <p class="mt-4"><a href="{{ route('staff.room-decisions.index') }}" class="text-sm underline text-indigo-700">{{ __('Review assigned room requests') }}</a></p>
+                    @endif
                     @if (app(\App\Services\CurrentAdministrativeAccess::class)->allows(auth()->user(), 'resource.manage'))
                         <p class="mt-4"><a href="{{ route('rooms.index') }}" class="text-sm underline text-indigo-700">{{ __('Manage room catalog') }}</a></p>
                     @endif

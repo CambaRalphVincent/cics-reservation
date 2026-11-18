@@ -19,6 +19,8 @@ class RoomReservationOutbox
 
     private const STATUS = [
         'reservation.submitted' => 'Pending',
+        'reservation.approved' => 'Approved',
+        'reservation.rejected' => 'Rejected',
         'reservation.cancelled' => 'Cancelled',
         'reservation.expired' => 'Expired',
     ];

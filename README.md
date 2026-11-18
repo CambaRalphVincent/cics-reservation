@@ -8,7 +8,52 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
-Current implementation: [Room booking Increment A](#room-booking-increment-a--17-november-2026),
+## Increment B room approval and rejection
+
+The staff room decision queue is available from the dashboard at
+`/staff/room-decisions`. For each room, viewing requests requires
+`reservation.view-assigned` and an active view assignment. Recording a decision
+requires `reservation.decide-assigned` and an active decision assignment.
+An approver using the review screen needs both capabilities. The request owner
+cannot decide their own request.
+
+For a single-occurrence Pending request, an independent approver explicitly
+confirms review of the signed paper before approving. The approver can reject
+missing or incomplete paperwork and must give a reason the requester can read.
+The saved expiry is the deadline for a decision. Approval keeps the held slots
+as a commitment. Rejection releases them. The requester can see the outcome,
+actor, time and reason in **My reservations**. The existing room processor
+handles status notifications after the database transaction commits.
+
+This implements the room decision portion of US-12 and its US-10 history
+requirement. It reuses the D05 assignments, D12–14 booking records and D21–23
+audit, notification and command records. Laravel 13.33.0 supplies transaction,
+validation and Blade components. The current permission reader uses the Spatie
+8.3.0 grant tables and checks the exact web capability at decision time.
+Role and scope provisioning is a separate task. The local demo administrator's
+catalog permissions alone do not grant staff review access.
+
+On 18 November 2026 the owner ran the focused Pest filter
+`RoomReservation(Decision|Outbox|Test)` with `--stop-on-failure` on both profiles.
+SQLite (`phpunit.xml`) reported 85 passed, 7 skipped, 461 assertions in 48.52s,
+exit 0. MySQL (`phpunit.mysql.xml`) reported 92 passed, 513 assertions in
+86.28s, exit 0. The seven SQLite skips exercised InnoDB locking and snapshot
+behavior and passed on MySQL.
+
+The owner's full regression summaries on 18 November reported:
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit |
+|---|---:|---:|---:|---:|---:|
+| SQLite (`phpunit.xml`) | 642 | 52 | 5,514 | 49.70s | 0 |
+| MySQL (`phpunit.mysql.xml`) | 694 | 0 | 6,500 | 380.57s | 0 |
+
+The supplied transcript starts partway through the SQLite run and includes both
+profiles' summaries and exit codes. It omits the opening command and does not
+identify the exact source revision at execution time. The Increment B browser
+walkthrough with separate synthetic requester and approver accounts is pending.
+Earlier Increment A evidence follows.
+
+Previous implementation: [Room booking Increment A](#room-booking-increment-a--17-november-2026),
 with single-occurrence room requests, owner screens and additive storage.
 Owner-run full regressions report 617 passed / 45 skipped on SQLite and 662
 passed on MySQL after a focused test-helper correction. The SQLite transcript

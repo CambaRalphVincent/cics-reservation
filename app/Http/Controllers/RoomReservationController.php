@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -180,8 +181,8 @@ class RoomReservationController extends Controller
 
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),
             'occurrences' => $occurrences, 'state' => $state, 'canCancel' => $canCancel,
-            'history' => DB::table('audit_events')->where('subject_type', 'reservation_group')->where('subject_id', $record->id)
-                ->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
+            'history' => RoomReservationHistory::query((string) $record->id)
+                ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'notifications' => DB::table('notification_outbox')->where('group_id', $record->id)
                 ->where('recipient_id', $request->user()->getKey())->orderBy('id')->limit(20)->get(['kind', 'delivery_state', 'due_at']),
         ];
