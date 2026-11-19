@@ -24,6 +24,15 @@ holiday-free calendar, file by **Tuesday, November 24 at 17:00 Manila**. The hol
 expires at pickup unless a decision has been recorded. Equipment approval, release
 and return screens belong to the subsequent demo batches.
 
+On November 19 the local walkthrough verified the three-laptop Pending hold for
+10:15–11:15 Manila on November 27. Two laptops were available during the hold,
+and all five were available during the adjacent hour while a second request was
+at preview. On the earlier November 24–26 request, an overlapping five-laptop
+preview exceeded available stock. After print fix `c881791`, its short letter,
+signatures and provisional note fit on one A4 portrait sheet with default
+margins. The parent SDLC workspace holds the screenshots, test results and
+verification limits. [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026)
+
 ### How the pool is counted
 
 Under US-04/06 and WD-01/02/03/07, the service subtracts unavailable on-hand
@@ -207,7 +216,7 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development**. The [Increment B checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
+The project is in **Development**. The [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026) records pooled stock and Pending equipment requests. The earlier [Increment B checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
 records independent room decisions, requester history and local notification processing.
 
 For Increment A, the owner confirmed implementation commit `b6de7cc` and later clean print-fix

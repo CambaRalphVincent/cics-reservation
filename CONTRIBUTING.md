@@ -14,6 +14,11 @@ single-occurrence Pending submission and the D15/D16 storage used to account for
 outstanding units. Follow the [equipment walkthrough](README.md#equipment-borrowing-for-the-november-27-demo)
 for the owner-run tests, local setup and November 24 filing cutoff.
 
+The owner confirmed equipment implementation `aee9281` and the clean A4 print
+fix `c881791` on `feature/equipment-borrowing-requests`. The checkpoint links
+the initial test failure, passing focused runs and browser evidence. Equipment
+approval, release and return are subsequent batches. [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026)
+
 ## Earlier room decision workflow
 
 Single-occurrence room approval and rejection was implemented on
