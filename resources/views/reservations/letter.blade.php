@@ -1,6 +1,9 @@
 <x-app-layout>
     <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800">{{ $isEquipment ? __('Provisional equipment request letter') : __('Provisional room request letter') }}</h2></x-slot>
-    <div class="room-letter-page py-10"><div class="room-letter-container max-w-3xl mx-auto sm:px-6 lg:px-8"><div class="room-letter-card bg-white p-6 shadow-sm sm:rounded-lg space-y-6">
+    <div class="room-letter-page py-10"><div class="room-letter-container max-w-3xl mx-auto sm:px-6 lg:px-8"><div @class([
+        'room-letter-card bg-white p-6 shadow-sm sm:rounded-lg space-y-6',
+        'equipment-letter-card' => $isEquipment,
+    ])>
         <div class="print-hidden flex gap-4"><a class="underline text-indigo-700" href="{{ route('reservations.show', ['reservation' => $reservation->id]) }}">{{ __('Back to request') }}</a><button type="button" onclick="window.print()" class="underline text-indigo-700">{{ __('Print letter') }}</button></div>
         <h1 class="text-2xl font-semibold">{{ $isEquipment ? __('CICS Laan — Equipment borrowing request') : __('CICS Laan — Room request') }}</h1>
         <p class="break-all">{{ __('Reference:') }} {{ $reservation->public_reference }}</p>
@@ -28,6 +31,8 @@
                 .room-letter-card { box-shadow: none; border-radius: 0; }
                 /* The hidden toolbar still matches Tailwind's sibling spacing selector. */
                 .room-letter-card > .print-hidden + h1 { margin-top: 0 !important; }
+                .equipment-letter-card > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+                .equipment-letter-card > dl > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
             }
         </style>
     </div></div></div>
