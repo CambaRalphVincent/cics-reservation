@@ -20,6 +20,7 @@
                     @endif
 
                     <p class="mt-4"><a href="{{ route('availability.rooms') }}" class="text-sm underline text-indigo-700">{{ __('View room availability') }}</a></p>
+                    <p class="mt-4"><a href="{{ route('availability.equipment') }}" class="text-sm underline text-indigo-700">{{ __('View equipment availability') }}</a></p>
                     <p class="mt-4"><a href="{{ route('reservations.index') }}" class="text-sm underline text-indigo-700">{{ __('My reservations') }}</a></p>
                     @if (session('room_decision_status'))
                         <p class="mt-4 text-green-700" role="status">{{ session('room_decision_status') }}</p>

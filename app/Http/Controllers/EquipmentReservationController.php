@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\EquipmentReservationService;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+class EquipmentReservationController extends ReservationFormController
+{
+    private const INTERVAL_FIELDS = ['resource_id', 'pickup_date', 'pickup_time', 'due_date', 'due_time'];
+
+    public function availability(Request $request, EquipmentReservationService $service)
+    {
+        $draft = $request->only(self::INTERVAL_FIELDS);
+        $week = null;
+        $interval = null;
+        $errors = [];
+        $status = 200;
+        try {
+            $selection = $request->validate([
+                'resource_id' => ['sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]{0,19}\z/'],
+                'week' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            ]);
+            if (isset($selection['resource_id'])) {
+                if ($request->hasAny(['pickup_date', 'pickup_time', 'due_date', 'due_time'])) {
+                    $interval = $service->availability($request->user(), $draft);
+                }
+                $start = $interval ? CarbonImmutable::parse($interval['starts_at'], 'UTC')->setTimezone('Asia/Manila') : now('Asia/Manila');
+                $week = $service->week($request->user(), $selection['resource_id'], $selection['week'] ?? $start->format('Y-m-d'));
+            }
+        } catch (ValidationException|HttpExceptionInterface $exception) {
+            [$status, $errors] = $this->formErrors($exception);
+        }
+
+        return response()->view('equipment-reservations.availability', [
+            ...$this->resourceChoices($request, 'equipment'),
+            'week' => $week, 'interval' => $interval, 'draft' => $draft, 'failure' => $errors,
+        ], $status);
+    }
+
+    public function create(Request $request)
+    {
+        return view('equipment-reservations.create', [
+            ...$this->choices($request, 'equipment'),
+            'draft' => $request->only(self::INTERVAL_FIELDS),
+        ]);
+    }
+
+    public function preview(Request $request, EquipmentReservationService $service)
+    {
+        try {
+            $preview = $service->preview($request->user(), $request->except('_token'));
+        } catch (ValidationException|HttpExceptionInterface $exception) {
+            [$status, $errors] = $this->formErrors($exception);
+            $choices = $this->choices($request, 'equipment');
+            $choices['resources']->withPath(route('equipment-reservations.create'));
+            $choices['memberships']->withPath(route('equipment-reservations.create'));
+
+            return response()->view('equipment-reservations.create', [
+                ...$choices, 'draft' => $request->only([...self::INTERVAL_FIELDS, 'requested_qty', 'purpose', 'user_affiliation_id']),
+                'failure' => $errors,
+            ], $status);
+        }
+        $key = (string) Str::uuid();
+        $reviews = $request->session()->get('equipment_booking_reviews', []);
+        $reviews[$key] = ['actor' => (string) $request->user()->getKey(), 'preview' => $preview];
+        $request->session()->put('equipment_booking_reviews', array_slice($reviews, -5, null, true));
+
+        return view('equipment-reservations.preview', ['preview' => $preview, 'idempotencyKey' => $key, 'failure' => []]);
+    }
+
+    public function store(Request $request, EquipmentReservationService $service)
+    {
+        try {
+            $result = $service->submit($request->user(), $request->except('_token'));
+        } catch (ValidationException|HttpExceptionInterface $exception) {
+            [$status, $errors] = $this->formErrors($exception);
+            $key = $request->input('idempotency_key');
+            $reviews = $request->session()->get('equipment_booking_reviews', []);
+            $review = is_string($key) ? ($reviews[$key] ?? null) : null;
+            if (($review['actor'] ?? null) !== (string) $request->user()->getKey()) {
+                throw $exception;
+            }
+
+            return response()->view('equipment-reservations.preview', [
+                'preview' => $review['preview'], 'idempotencyKey' => $key, 'failure' => $errors,
+            ], $status);
+        }
+
+        return redirect()->route('reservations.show', $result['group_id'])
+            ->with('status', $result['replayed'] ? 'Your previous submission was retrieved.' : 'Your equipment request is pending.');
+    }
+
+    private function formErrors(ValidationException|HttpExceptionInterface $exception): array
+    {
+        if ($exception instanceof ValidationException) {
+            return [422, array_merge(...array_values($exception->errors()))];
+        }
+        if ($exception->getStatusCode() !== 409) {
+            throw $exception;
+        }
+
+        return [409, [$exception->getMessage()]];
+    }
+}

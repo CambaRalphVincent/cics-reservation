@@ -26,7 +26,7 @@ class RoomReservationOutbox
     ];
 
     /** @return array{sent: int, failed: int, suppressed: int, skipped: int} */
-    public function deliver(int $limit = 100): array
+    public function deliver(int $limit = 100, bool $equipment = false): array
     {
         if ($limit < 1 || $limit > 500) {
             throw new InvalidArgumentException('Delivery limit must be between 1 and 500.');
@@ -38,9 +38,10 @@ class RoomReservationOutbox
         }
 
         $now = CarbonImmutable::now('UTC');
+        $kind = $equipment ? 'equipment' : 'room';
         $ids = DB::table('notification_outbox')->whereIn('kind', array_keys(self::STATUS))
             ->whereIn('group_id', fn ($query) => $query->select('g.id')->from('reservation_groups as g')
-                ->join('resources as r', 'r.id', '=', 'g.resource_id')->where('r.kind', 'room'))
+                ->join('resources as r', 'r.id', '=', 'g.resource_id')->where('r.kind', $kind))
             ->where(function ($query) use ($now): void {
                 $query->where(function ($ready) use ($now): void {
                     $ready->whereIn('delivery_state', ['pending', 'failed'])
@@ -66,7 +67,7 @@ class RoomReservationOutbox
             // leaves the application in this status message. The reference is
             // only a locator; viewing the record still requires an owner session.
             $text = "CICS Laan request {$claim['reference']} recorded status: {$claim['status']}.\n\n"
-                .'Sign in to CICS Laan and open My room requests to review its current status.';
+                .'Sign in to CICS Laan and open My reservations to review its current status.';
             try {
                 $sent = Mail::raw($text, function (Message $message) use ($claim): void {
                     $message->to($claim['email'])->subject('CICS Laan reservation update');

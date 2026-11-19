@@ -7,10 +7,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 class RoomReservationService
 {
+    use ReservationSubmissionSupport;
+
     private const VERSION_FIELDS = [
         'expected_identity_revision', 'expected_affiliation_revision', 'expected_resource_version',
         'expected_term_revision', 'expected_config_revision', 'expected_calendar_revision',
@@ -68,30 +69,8 @@ class RoomReservationService
             $this->checkAvailability($resource, $import, $times, $now);
             // Re-evaluate authoritative time immediately before writing.
             $times = app(RoomBookingPolicy::class)->evaluate($data, $term, $exceptions, CarbonImmutable::now('UTC'));
-            $reference = (string) Str::uuid();
-            DB::table('reservation_groups')->insert([
-                'public_reference' => $reference,
-                'requester_id' => $actorId,
-                'user_affiliation_id' => $membership->id,
-                'resource_id' => $resource->id,
-                'term_id' => $term->id,
-                'policy_version_id' => $policy->id,
-                'requested_qty' => 1,
-                'purpose' => $data['purpose'],
-                'snapshots' => json_encode($this->snapshots($user, $affiliation, $resource, $policy), JSON_THROW_ON_ERROR),
-                'decision_state' => 'pending',
-                'fixed_expiry' => $times['fixed_expiry'],
-                'pending_reminder_at' => $times['pending_reminder_at'],
-                'submitted_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
-                'version' => 0,
-            ]);
-            $group = DB::table('reservation_groups')->where('public_reference', $reference)->firstOrFail();
-            DB::table('reservation_occurrences')->insert([
-                'group_id' => $group->id, 'sequence' => 1,
-                'starts_at' => $times['starts_at'], 'ends_at' => $times['ends_at'],
-                'state' => 'pending', 'exclusion_reason' => null, 'primary_exception_id' => null,
-            ]);
-            $occurrence = DB::table('reservation_occurrences')->where('group_id', $group->id)->firstOrFail();
+            [$group, $occurrence] = $this->createPendingGroup($user, $membership, $resource, $term, $policy, 1,
+                $data, $times, $this->snapshots($user, $affiliation, $resource, $policy));
             foreach ($this->slots($times['starts_at'], $times['ends_at']) as $slot) {
                 DB::table('room_claims')->insert([
                     'resource_id' => $resource->id, 'slot_start' => $slot,
@@ -266,11 +245,14 @@ class RoomReservationService
             if ($result = $this->replay($actorId, 'reservation.cancel', $data, $hash)) {
                 return $result;
             }
-            abort_unless($resource->kind === 'room', 409, 'Use the appropriate equipment cancellation workflow.');
             abort_unless($data['expected_version'] === (string) $group->version, 409, 'This request changed. Review it again.');
             $occurrences = DB::table('reservation_occurrences')->where('group_id', $groupId)->orderBy('id')->lockForUpdate()->get();
-            abort_unless($occurrences->count() === 1, 409, 'This screen only handles single-occurrence room requests.');
+            abort_unless($occurrences->count() === 1, 409, 'This screen only handles single-occurrence requests.');
             $occurrence = $occurrences->first();
+            if ($resource->kind === 'equipment') {
+                abort_if(DB::table('equipment_loans')->where('occurrence_id', $occurrence->id)->lockForUpdate()->first(['id']) !== null,
+                    409, 'Equipment already released cannot be cancelled.');
+            }
             $now = CarbonImmutable::now('UTC');
             abort_unless(in_array($occurrence->state, ['pending', 'approved'], true)
                 && $now < RoomBookingPolicy::utc($occurrence->starts_at)
@@ -279,7 +261,9 @@ class RoomReservationService
             $before = $this->eventSnapshot($group);
             $version = $this->nextVersion($group);
             DB::table('reservation_occurrences')->where('id', $occurrence->id)->update(['state' => 'cancelled']);
-            DB::table('room_claims')->where('occurrence_id', $occurrence->id)->delete();
+            if ($resource->kind === 'room') {
+                DB::table('room_claims')->where('occurrence_id', $occurrence->id)->delete();
+            }
             DB::table('reservation_groups')->where('id', $groupId)->update(['decision_state' => 'cancelled', 'version' => $version]);
             $group = DB::table('reservation_groups')->where('id', $groupId)->firstOrFail();
             $this->record($actorId, $group, 'reservation.cancelled', $before, $data['reason']);
@@ -339,21 +323,21 @@ class RoomReservationService
         }, 3);
     }
 
-    public function expire(int $limit = 100): int
+    public function expire(int $limit = 100, bool $equipment = false): int
     {
         $resources = DB::table('reservation_groups as g')->join('resources as r', 'r.id', '=', 'g.resource_id')
-            ->where('r.kind', 'room')->where('g.fixed_expiry', '<=', RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')))
+            ->where('r.kind', $equipment ? 'equipment' : 'room')->where('g.fixed_expiry', '<=', RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')))
             ->whereExists(function ($query): void {
                 $query->selectRaw('1')->from('reservation_occurrences as o')->whereColumn('o.group_id', 'g.id')->where('o.state', 'pending');
             })->orderBy('g.resource_id')->distinct()->limit(max(1, min($limit, 100)))->pluck('g.resource_id');
         $count = 0;
         foreach ($resources as $resourceId) {
-            $count += DB::transaction(function () use ($resourceId): int {
+            $count += DB::transaction(function () use ($resourceId, $equipment): int {
                 DB::table('system_settings')->where('id', 1)->sharedLock()->first();
                 // Expiry removes obligations only; no requester lock or active-config requirement.
                 DB::table('resources')->where('id', $resourceId)->lockForUpdate()->firstOrFail();
 
-                return $this->expireLockedResource((string) $resourceId, CarbonImmutable::now('UTC'));
+                return $this->expireLockedResource((string) $resourceId, CarbonImmutable::now('UTC'), $equipment ? 'equipment' : 'room');
             }, 3);
         }
 
@@ -376,16 +360,6 @@ class RoomReservationService
         return [$settings, $term, $policy, $import];
     }
 
-    private function assertSupportedPolicy(object $policy): void
-    {
-        $rules = json_decode($policy->rules, true, 512, JSON_THROW_ON_ERROR);
-        abort_unless($policy->code === RoomBookingPolicy::CODE && is_array($rules)
-            && count($rules) === count(RoomBookingPolicy::rules()), 409, 'The policy version is unsupported.');
-        foreach (RoomBookingPolicy::rules() as $name => $value) {
-            abort_unless(array_key_exists($name, $rules) && $rules[$name] === $value, 409, 'The policy version requires review.');
-        }
-    }
-
     private function assertReviewedRoom(object $import, string $roomId): void
     {
         $ids = json_decode($import->reviewed_room_ids, true, 512, JSON_THROW_ON_ERROR);
@@ -396,41 +370,6 @@ class RoomReservationService
                 409, 'The timetable room coverage requires review.');
         }
         abort_unless(in_array($roomId, $ids, true), 409, 'This room is not covered by the reviewed active timetable.');
-    }
-
-    private function requester(User $actor, array $data): array
-    {
-        $user = User::query()->whereKey($actor->getRawOriginal('id'))->lockForUpdate()->first();
-        $user?->setKeyType('string');
-        // Read immutable membership parents without taking the child lock first.
-        $reference = DB::table('user_affiliations')->where('id', $data['user_affiliation_id'])->first();
-        $affiliation = $reference === null ? null : DB::table('affiliations')->where('id', $reference->affiliation_id)->lockForUpdate()->first();
-        $membership = DB::table('user_affiliations')->where('id', $data['user_affiliation_id'])->lockForUpdate()->first();
-        $resource = DB::table('resources')->where('id', $data['resource_id'])->lockForUpdate()->first();
-        abort_unless($user !== null && $user->hasVerifiedEmail() && $user->eligibility_state === 'confirmed'
-            && $user->eligibility_confirmed_by !== null && $user->eligibility_confirmed_at !== null
-            && (string) $user->eligibility_confirmed_by !== (string) $user->getKey(), 403, 'Current email verification and independent eligibility confirmation are required.');
-        abort_unless($membership !== null && (string) $membership->user_id === (string) $user->getKey()
-            && $affiliation !== null && (string) $membership->affiliation_id === (string) $affiliation->id
-            && $membership->confirmed_by !== null && $membership->confirmed_at !== null && $membership->withdrawn_at === null
-            && (string) $membership->confirmed_by !== (string) $user->getKey()
-            && in_array($affiliation->active, [1, '1', true], true)
-            && in_array($affiliation->kind, ['organization', 'department'], true), 403, 'Choose your own confirmed membership in an active affiliation.');
-        abort_unless($resource !== null && $resource->kind === 'room', 404);
-
-        return [$user, $membership, $affiliation, $resource];
-    }
-
-    private function exceptions(string $termId, string $resourceId): array
-    {
-        $exceptions = DB::table('calendar_exceptions as e')->where('e.term_id', $termId)
-            ->where(fn ($query) => $query->whereNull('e.resource_id')->orWhere('e.resource_id', $resourceId))
-            ->orderBy('e.id')->sharedLock()->limit(1001)->get();
-        abort_if($exceptions->count() > 1000, 409, 'The configured calendar needs administrator review.');
-
-        $superseded = $exceptions->pluck('supersedes_id')->filter()->map(strval(...))->all();
-
-        return $exceptions->reject(fn ($exception) => in_array((string) $exception->id, $superseded, true))->values()->all();
     }
 
     private function checkAvailability(object $resource, object $import, array $times, CarbonImmutable $now, ?string $ownOccurrence = null): void
@@ -452,41 +391,6 @@ class RoomReservationService
                 ->where('o.state', 'pending')->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))))
             ->sharedLock()->limit(1)->get(['o.id'])->isNotEmpty();
         abort_if($classConflict || $claimConflict || $bookingConflict, 409, 'This room interval is no longer available.');
-    }
-
-    private function checkQuota(string $requesterId, CarbonImmutable $now): void
-    {
-        // Shared across resource kinds. The locked user serializes competing submissions.
-        $count = DB::table('reservation_groups as g')->join('reservation_occurrences as o', 'o.group_id', '=', 'g.id')
-            ->where('g.requester_id', $requesterId)->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))
-            ->where('o.state', 'pending')->orderBy('g.id')->distinct()->sharedLock()->limit(3)->get(['g.id'])->count();
-        abort_if($count >= 3, 409, 'You already have three live Pending request groups.');
-    }
-
-    private function expireLockedResource(string $resourceId, CarbonImmutable $now): int
-    {
-        $groups = DB::table('reservation_groups')->where('resource_id', $resourceId)
-            ->where('fixed_expiry', '<=', RoomBookingPolicy::stamp($now))
-            ->where('decision_state', 'pending')
-            ->orderBy('id')->lockForUpdate()->get();
-        foreach ($groups as $group) {
-            $occurrences = DB::table('reservation_occurrences')->where('group_id', $group->id)->orderBy('id')->lockForUpdate()->get();
-            $pendingIds = $occurrences->where('state', 'pending')->pluck('id')->all();
-            if ($pendingIds === []) {
-                continue;
-            }
-            $before = $this->eventSnapshot($group);
-            DB::table('room_claims')->whereIn('occurrence_id', $pendingIds)->delete();
-            DB::table('reservation_occurrences')->whereIn('id', $pendingIds)->update(['state' => 'expired']);
-            DB::table('reservation_groups')->where('id', $group->id)->update([
-                'decision_state' => $occurrences->contains('state', 'approved') ? 'approved' : 'expired',
-                'version' => $this->nextVersion($group),
-            ]);
-            $group = DB::table('reservation_groups')->where('id', $group->id)->firstOrFail();
-            $this->record(null, $group, 'reservation.expired', $before, 'The fixed pending expiry was reached.');
-        }
-
-        return $groups->count();
     }
 
     private function validateRequest(array $input, bool $submit): array
@@ -513,39 +417,12 @@ class RoomReservationService
         return Validator::make($input, $rules)->validate();
     }
 
-    private function rejectUnknown(array $input, array $allowed): void
-    {
-        if (array_diff(array_keys($input), $allowed) !== []) {
-            throw ValidationException::withMessages(['request' => 'Unexpected fields were supplied. Review the request form.']);
-        }
-    }
-
-    private function validateId(string $id): void
-    {
-        Validator::make(['id' => $id], ['id' => ['required', 'regex:/\A[1-9][0-9]{0,19}\z/']])->validate();
-    }
-
-    private function keyRules(): array
-    {
-        return ['required', 'string', 'regex:/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/'];
-    }
-
     private function versions(User $user, object $affiliation, object $resource, object $settings, object $term, object $policy, object $import): array
     {
         return array_combine(self::VERSION_FIELDS, array_map(strval(...), [
             $user->identity_revision, $affiliation->revision, $resource->version, $term->revision,
             $settings->config_revision, $settings->calendar_revision, $policy->id, $import->id,
         ]));
-    }
-
-    private function snapshots(User $user, object $affiliation, object $resource, object $policy): array
-    {
-        return [
-            'requester_name' => $user->name, 'requester_email' => $user->email,
-            'resource_label' => $resource->label, 'affiliation_name' => $affiliation->name,
-            'affiliation_kind' => $affiliation->kind, 'adviser_or_head_name' => $affiliation->adviser_or_head_name,
-            'policy_code' => $policy->code, 'policy_rules' => json_decode($policy->rules, true, 512, JSON_THROW_ON_ERROR),
-        ];
     }
 
     private function slots(string $start, string $end): array
@@ -556,76 +433,5 @@ class RoomReservationService
         }
 
         return $slots;
-    }
-
-    private function hash(array $data): string
-    {
-        unset($data['idempotency_key']);
-        ksort($data);
-
-        return hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
-    }
-
-    private function replay(string $actorId, string $operation, array $data, string $hash): ?array
-    {
-        $receipt = DB::table('command_receipts')->where('actor_id', $actorId)->where('operation', $operation)
-            ->where('idempotency_key', $data['idempotency_key'])->lockForUpdate()->first();
-        if ($receipt === null) {
-            return null;
-        }
-        abort_unless(hash_equals($receipt->payload_hash, $hash), 409, 'This command key was already used for different input.');
-
-        return [...json_decode($receipt->result, true, 512, JSON_THROW_ON_ERROR), 'replayed' => true];
-    }
-
-    private function receipt(string $actorId, string $operation, array $data, string $hash, array $result): void
-    {
-        DB::table('command_receipts')->insert([
-            'actor_id' => $actorId, 'operation' => $operation, 'idempotency_key' => $data['idempotency_key'],
-            'payload_hash' => $hash, 'result' => json_encode($result, JSON_THROW_ON_ERROR),
-            'committed_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
-        ]);
-    }
-
-    private function nextVersion(object $group): int
-    {
-        abort_if((int) $group->version >= 2147483647, 409, 'This request version cannot advance safely.');
-
-        return (int) $group->version + 1;
-    }
-
-    private function result(object $group): array
-    {
-        return ['group_id' => (string) $group->id, 'public_reference' => $group->public_reference,
-            'state' => $group->decision_state, 'version' => (string) $group->version];
-    }
-
-    private function eventSnapshot(object $group): array
-    {
-        return [...$this->result($group), 'occurrences' => DB::table('reservation_occurrences')
-            ->where('group_id', $group->id)->orderBy('sequence')->sharedLock()->get(['id', 'sequence', 'starts_at', 'ends_at', 'state'])
-            ->map(fn ($row) => ['id' => (string) $row->id, 'sequence' => $row->sequence,
-                'starts_at' => $row->starts_at, 'ends_at' => $row->ends_at, 'state' => $row->state])->all()];
-    }
-
-    private function record(?string $actorId, object $group, string $event, ?array $before, ?string $reason, array $evidence = []): void
-    {
-        $key = (string) Str::uuid();
-        $timestamp = RoomBookingPolicy::stamp(CarbonImmutable::now('UTC'));
-        DB::table('audit_events')->insert([
-            'event_key' => $key, 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
-            'event_type' => $event, 'before' => json_encode($before, JSON_THROW_ON_ERROR),
-            'after' => json_encode([...$this->eventSnapshot($group), ...$evidence], JSON_THROW_ON_ERROR),
-            'reason' => $reason, 'recorded_at' => $timestamp,
-        ]);
-        $audit = DB::table('audit_events')->where('event_key', $key)->firstOrFail();
-        DB::table('notification_outbox')->insert([
-            'recipient_id' => $group->requester_id, 'audit_event_id' => $audit->id, 'group_id' => $group->id,
-            'occurrence_id' => null, 'kind' => $event,
-            'logical_key' => $event.':'.$group->id.':'.$group->version,
-            'payload' => json_encode($this->result($group), JSON_THROW_ON_ERROR),
-            'due_at' => $timestamp, 'attempts' => 0, 'delivery_state' => 'pending',
-            'claimed_at' => null, 'delivered_at' => null, 'last_error' => null,
-        ]);
     }
 }

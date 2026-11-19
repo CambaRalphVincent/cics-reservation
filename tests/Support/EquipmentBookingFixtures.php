@@ -1,0 +1,83 @@
+<?php
+
+namespace Tests\Support;
+
+use App\Services\EquipmentReservationService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class EquipmentBookingFixtures
+{
+    public static function make(): array
+    {
+        $room = RoomBookingFixtures::make();
+        $pool = (string) DB::table('resources')->insertGetId([
+            'kind' => 'equipment', 'label' => 'Synthetic camera pool', 'total_qty' => 5, 'unavailable_on_hand' => 0,
+        ]);
+        $window = [
+            'resource_id' => $pool, 'pickup_date' => '2026-11-27', 'pickup_time' => '10:15',
+            'due_date' => '2026-11-27', 'due_time' => '11:15',
+        ];
+        $input = [
+            ...$window, 'user_affiliation_id' => $room['membership'], 'requested_qty' => '3',
+            'purpose' => 'Synthetic camera borrowing rehearsal.',
+        ];
+
+        return [...$room, 'pool' => $pool, 'window' => $window, 'equipment_input' => $input];
+    }
+
+    public static function largeApprovedPool(array $fixture): void
+    {
+        DB::table('resources')->where('id', $fixture['pool'])->update(['total_qty' => 5000]);
+        $start = '2026-11-27 02:15:00.000000';
+        $end = '2026-11-27 03:15:00.000000';
+        [$firstGroup, $firstOccurrence] = RoomBookingFixtures::storedGroup($fixture, [
+            'resource_id' => $fixture['pool'], 'decision_state' => 'approved', 'requested_qty' => 2,
+            'fixed_expiry' => $start, 'pending_reminder_at' => '2026-11-25 01:00:00.000000',
+        ], ['starts_at' => $start, 'ends_at' => $end, 'state' => 'approved']);
+        $group = (array) DB::table('reservation_groups')->where('id', $firstGroup)->firstOrFail();
+        $occurrence = (array) DB::table('reservation_occurrences')->where('id', $firstOccurrence)->firstOrFail();
+
+        // Each booking has its own group and occurrence. Bounded inserts also fit older SQLite parameter limits.
+        $perCohort = 1001;
+        $lastOffset = $perCohort * 2 - 1;
+        foreach (array_chunk(range(1, $lastOffset), 40) as $offsets) {
+            $groups = [];
+            $occurrences = [];
+            $loans = [];
+            foreach ($offsets as $offset) {
+                $groupId = (int) $firstGroup + $offset;
+                $occurrenceId = (int) $firstOccurrence + $offset;
+                $groups[] = [...$group, 'id' => $groupId, 'public_reference' => (string) Str::uuid()];
+                $occurrences[] = [...$occurrence, 'id' => $occurrenceId, 'group_id' => $groupId];
+                if ($offset >= $perCohort) {
+                    $loans[] = ['occurrence_id' => $occurrenceId, 'released_qty' => 2, 'released_by' => $fixture['reviewer']->id,
+                        'released_at' => $start, 'due_at' => $end];
+                }
+            }
+            DB::table('reservation_groups')->insert($groups);
+            DB::table('reservation_occurrences')->insert($occurrences);
+            if ($loans !== []) {
+                DB::table('equipment_loans')->insert($loans);
+            }
+        }
+        $receiptTime = '2026-11-27 02:20:00.000000';
+        $command = DB::table('command_receipts')->insertGetId([
+            'actor_id' => $fixture['reviewer']->id, 'operation' => 'custody.receive', 'idempotency_key' => (string) Str::uuid(),
+            'payload_hash' => hash('sha256', 'last large-pool receipt'), 'result' => '{}', 'committed_at' => $receiptTime,
+        ]);
+        $lastLoan = DB::table('equipment_loans')->where('occurrence_id', (int) $firstOccurrence + $lastOffset)->firstOrFail();
+        DB::table('custody_receipts')->insert([
+            'loan_id' => $lastLoan->id, 'kind' => 'receipt', 'good_delta' => 1, 'damaged_delta' => 0, 'command_id' => $command,
+            'actor_id' => $fixture['reviewer']->id, 'observed_at' => $receiptTime, 'recorded_at' => $receiptTime,
+        ]);
+    }
+
+    public static function command(array $fixture, array $overrides = []): array
+    {
+        $input = array_replace($fixture['equipment_input'], $overrides);
+        $preview = app(EquipmentReservationService::class)->preview($fixture['requester'], $input);
+
+        return [...$input, ...$preview['versions'], 'idempotency_key' => (string) Str::uuid()];
+    }
+}

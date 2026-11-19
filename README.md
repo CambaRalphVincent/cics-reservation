@@ -8,6 +8,101 @@ Component-Based Software Engineering process: each reused component is
 qualified, adapted, composed, and verified, and its reuse type is recorded in
 the commit that adds it.
 
+## Equipment borrowing for the November 27 demo
+
+Use **Dashboard → View equipment availability** to choose a pool and week. Check a
+pickup and return interval, then select **Request this equipment** and enter a
+quantity, confirmed affiliation and purpose. Preview shows how many units are
+available throughout the interval. Submission creates one Pending hold with a
+printable letter in **My reservations**. The owner can cancel before pickup and release.
+
+For a pool of five available laptops, request three for Friday, November 27, 2026,
+from **10:15 to 11:15 Asia/Manila**. Preview leaves five available. After submission
+the same interval shows two, and an adjacent interval starting at 11:15 shows five.
+A request for three more in the first interval should fail. With the reviewed
+holiday-free calendar, file by **Tuesday, November 24 at 17:00 Manila**. The hold
+expires at pickup unless a decision has been recorded. Equipment approval, release
+and return screens belong to the subsequent demo batches.
+
+### How the pool is counted
+
+Under US-04/06 and WD-01/02/03/07, the service subtracts unavailable on-hand
+stock, units still out on loan and the peak simultaneous unissued reservations.
+Outstanding units count beyond their due date. Receipts reduce the physical
+balance, while damaged returns stay in the unavailable on-hand count. A shortage
+displays as zero available with a shortage flag. Handoffs use weekday working
+hours, 08:00–17:00, with pickup before closing. The latest return date is the
+pickup date plus three calendar days, subject to term and receiving windows.
+
+The equipment service reuses Laravel 13.33.0 transactions, validation and Blade,
+the room workflow’s current membership and eligibility checks, and the shared
+three-live-Pending-group limit. Submissions lock the requester and pool before
+rechecking the interval. Each successful transaction saves the group, occurrence,
+audit event, retry receipt and status notification together. Custody writers in
+the next batch must take the same pool lock, verify the approved occurrence and
+update receipt balances and unavailable on-hand stock together.
+
+### Owner-run checks and local setup
+
+From the application repository, use the dedicated profiles in [TESTING.md](TESTING.md).
+Run these suites sequentially. The MySQL profile requires the disposable
+cics_reservation_testing database and its dedicated test account. Expect exit 0,
+with MySQL concurrency cases skipped on SQLite.
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml --filter=EquipmentReservation --stop-on-failure; if ($LASTEXITCODE -eq 0) { php vendor/bin/pest --configuration=phpunit.mysql.xml --filter=EquipmentReservation --stop-on-failure }; $LASTEXITCODE
+~~~
+
+The owner ran this filter on November 18, 2026. The first SQLite run reported
+28 passed, two MySQL-only skips and one failure while dropping a table containing
+a receipt linked to its correction. The migration now checks that self-reference
+at statement end. The rerun verified both rejection of an individual referenced
+receipt deletion and successful teardown. SQLite reported **29 passed, 2 skipped,
+165 assertions**. MySQL reported **31 passed, 182 assertions**. The command
+exited 0. The MySQL cases exercised independent sessions contending for stock
+and retry after a lock wait. Both profiles also checked 1,001 overlapping holds
+and 1,001 open loans in the same pool.
+
+The owner also ran the room request, decision, notification and demo guard
+suites together with the equipment privacy test. Each profile passed all
+**85 tests (478 assertions)**. This was a focused compatibility run.
+
+Before applying the additive migration locally, confirm the development target
+and take a current backup as in [ROOM_BOOKING_DEMO.md](ROOM_BOOKING_DEMO.md#apply-the-additive-schema-manually).
+Inspect migration status. On the existing Increment B demo, expect only the new
+custody migration to be pending.
+
+~~~powershell
+php artisan migrate:status; $LASTEXITCODE
+~~~
+
+~~~powershell
+php artisan migrate --path=database/migrations/2026_11_18_000000_create_equipment_custody_tables.php; if ($LASTEXITCODE -eq 0) { php artisan migrate:status }; $LASTEXITCODE
+~~~
+
+D15 and D16 add two empty tables. Rolling them back after custody data exists
+drops loan and receipt history. For an interrupted MySQL migration, inspect
+migration status and the two tables before retrying. Use the current backup if
+the database needs restoration.
+
+Reuse the configured term, verified Demo Administrator with current catalog
+permission, and eligible Demo Requester with a confirmed affiliation. For the
+existing local demo administrator (ID 4), initialize the synthetic pool once.
+
+~~~powershell
+php artisan laan:configure-equipment-demo --actor=4; $LASTEXITCODE
+~~~
+
+The command reports the resource ID and whether it created the pool. Repeating
+it finds the original pool and preserves its inventory. In the requester browser,
+open the dashboard and follow the walkthrough above. To process committed
+equipment status notifications with the reviewed local log mailer, run the
+following one-liner. It also expires due Pending equipment holds.
+
+~~~powershell
+php artisan laan:process-reservations --equipment --limit=100; $LASTEXITCODE
+~~~
+
 ## Increment B room approval and rejection
 
 The staff room decision queue is available from the dashboard at
@@ -131,7 +226,7 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-Role/scope administration, equipment workflows and deployment readiness remain open.
+Equipment approval, release and return, role/scope administration and deployment readiness remain open.
 The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at

@@ -9,8 +9,8 @@
         <form method="post" action="{{ route('reservations.preview') }}" class="space-y-5">
             @csrf
             <div><x-input-label for="resource_id" :value="__('Room')" /><select id="resource_id" name="resource_id" required class="mt-1 block w-full border-gray-300 rounded-md"><option value="">{{ __('Choose a room') }}</option>
-                @if ($selectedRoom && ! $rooms->getCollection()->contains('id', $selectedRoom->id))<option value="{{ $selectedRoom->id }}" selected>{{ $selectedRoom->label }}</option>@endif
-                @foreach ($rooms as $room)<option value="{{ $room->id }}" @selected($field('resource_id', request()->query('resource_id', '')) === (string) $room->id)>{{ $room->label }}</option>@endforeach</select></div>
+                @if ($selectedResource && ! $resources->getCollection()->contains('id', $selectedResource->id))<option value="{{ $selectedResource->id }}" selected>{{ $selectedResource->label }}</option>@endif
+                @foreach ($resources as $room)<option value="{{ $room->id }}" @selected($field('resource_id', request()->query('resource_id', '')) === (string) $room->id)>{{ $room->label }}</option>@endforeach</select></div>
             <div><x-input-label for="user_affiliation_id" :value="__('Confirmed affiliation')" /><select id="user_affiliation_id" name="user_affiliation_id" required class="mt-1 block w-full border-gray-300 rounded-md"><option value="">{{ __('Choose your affiliation') }}</option>
                 @if ($selectedMembership && ! $memberships->getCollection()->contains('id', $selectedMembership->id))<option value="{{ $selectedMembership->id }}" selected>{{ $selectedMembership->name }} ({{ $selectedMembership->kind }})</option>@endif
                 @foreach ($memberships as $membership)<option value="{{ $membership->id }}" @selected($field('user_affiliation_id') === (string) $membership->id)>{{ $membership->name }} ({{ $membership->kind }})</option>@endforeach</select>
@@ -21,6 +21,6 @@
             <div><x-input-label for="purpose" :value="__('Purpose')" /><textarea id="purpose" name="purpose" maxlength="2000" rows="4" required class="mt-1 block w-full border-gray-300 rounded-md">{{ $field('purpose') }}</textarea></div>
             <x-primary-button>{{ __('Preview room request') }}</x-primary-button>
         </form>
-        <div class="space-y-4"><p class="text-sm text-gray-600">{{ __('More room or affiliation choices: changing pages starts a new form.') }}</p>{{ $rooms->links() }}{{ $memberships->links() }}</div>
+        <div class="space-y-4"><p class="text-sm text-gray-600">{{ __('More room or affiliation choices: changing pages starts a new form.') }}</p>{{ $resources->links() }}{{ $memberships->links() }}</div>
     </div></div></div>
 </x-app-layout>

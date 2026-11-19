@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\ChecksLocalDemoTarget;
 use App\Models\User;
 use App\Services\RoomBookingPolicy;
 use Carbon\CarbonImmutable;
@@ -14,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class ConfigureRoomDemo extends Command
 {
+    use ChecksLocalDemoTarget;
+
     protected $signature = 'laan:configure-room-demo {file : Reviewed synthetic JSON file} {--actor= : Verified demo administrator ID}';
 
     protected $description = 'Initialize one reviewed local synthetic booking context; never replace an existing configuration';
@@ -21,17 +24,7 @@ class ConfigureRoomDemo extends Command
     public function handle(): int
     {
         // This owner-run bootstrap is intentionally not a runtime administration API.
-        if (! app()->environment('local') || DB::getDriverName() !== 'mysql'
-            || DB::connection()->getConfig('host') !== '127.0.0.1'
-            || DB::connection()->getConfig('database') !== 'cics_reservation') {
-            $this->error('This bootstrap requires the reviewed local cics_reservation MySQL target.');
-
-            return self::FAILURE;
-        }
-        $identity = DB::selectOne('SELECT DATABASE() AS database_name, CURRENT_USER() AS database_account');
-        if ($identity->database_name !== 'cics_reservation' || $identity->database_account !== 'cics_app@localhost') {
-            $this->error('The actual database/account does not match the reviewed local target.');
-
+        if (! $this->hasReviewedLocalTarget()) {
             return self::FAILURE;
         }
         $file = $this->argument('file');

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
+use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomCatalogController;
@@ -78,6 +79,14 @@ Route::middleware(['auth', 'verified'])->prefix('admin/rooms')->group(function (
 Route::middleware('auth')->group(function () {
     Route::get('/availability/rooms', [RoomReservationController::class, 'availability'])
         ->middleware('throttle:availability-read')->name('availability.rooms');
+    Route::get('/availability/equipment', [EquipmentReservationController::class, 'availability'])
+        ->middleware('throttle:availability-read')->name('availability.equipment');
+    Route::get('/reservations/equipment/create', [EquipmentReservationController::class, 'create'])
+        ->middleware(['verified', 'throttle:reservation-read'])->name('equipment-reservations.create');
+    Route::post('/reservations/equipment/preview', [EquipmentReservationController::class, 'preview'])
+        ->middleware(['verified', 'throttle:reservation-write'])->name('equipment-reservations.preview');
+    Route::post('/reservations/equipment', [EquipmentReservationController::class, 'store'])
+        ->middleware(['verified', 'throttle:reservation-write'])->name('equipment-reservations.store');
     Route::get('/reservations', [RoomReservationController::class, 'index'])
         ->middleware('throttle:reservation-read')->name('reservations.index');
     Route::get('/reservations/create', [RoomReservationController::class, 'create'])

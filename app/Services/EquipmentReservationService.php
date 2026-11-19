@@ -1,0 +1,193 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class EquipmentReservationService
+{
+    use ReservationSubmissionSupport;
+
+    private const REVISION_FIELDS = [
+        'expected_identity_revision', 'expected_affiliation_revision', 'expected_resource_version',
+        'expected_term_id', 'expected_term_revision', 'expected_config_revision', 'expected_calendar_revision',
+        'expected_policy_version_id',
+    ];
+
+    public function availability(User $actor, array $input): array
+    {
+        $data = $this->validateInput($input);
+
+        return DB::transaction(function () use ($actor, $data): array {
+            [, $term] = $this->context();
+            $pool = $this->readablePool($actor, $data['resource_id']);
+            $exceptions = $this->exceptions((string) $term->id, (string) $pool->id);
+            $now = CarbonImmutable::now('UTC');
+            $times = app(EquipmentBookingPolicy::class)->evaluate($data, $term, $exceptions, $now, false);
+
+            return ['resource' => ['id' => (string) $pool->id, 'label' => $pool->label],
+                ...$times, ...$this->capacity($pool, $times, $now)];
+        }, 3);
+    }
+
+    public function week(User $actor, string $resourceId, string $weekStart): array
+    {
+        $this->validateId($resourceId);
+        $monday = app(RoomBookingPolicy::class)->localDateTime($weekStart, '00:00')->startOfWeek(CarbonImmutable::MONDAY);
+        $next = $monday->addWeek();
+        $from = RoomBookingPolicy::stamp($monday);
+        $until = RoomBookingPolicy::stamp($next);
+
+        return DB::transaction(function () use ($actor, $resourceId, $monday, $next, $from, $until): array {
+            [, $term] = $this->context();
+            $pool = $this->readablePool($actor, $resourceId);
+            $exceptions = [];
+            foreach ($this->exceptions((string) $term->id, $resourceId) as $exception) {
+                if (in_array($exception->kind, ['holiday', 'closure'], true)
+                    && $exception->starts_at < $until && $exception->ends_at > $from) {
+                    $exceptions[] = ['kind' => $exception->kind, 'starts_at' => $exception->starts_at, 'ends_at' => $exception->ends_at];
+                }
+            }
+
+            return [
+                'resource' => ['id' => (string) $pool->id, 'label' => $pool->label],
+                'week_start' => $monday->toDateString(), 'previous_week' => $monday->subWeek()->toDateString(),
+                'next_week' => $next->toDateString(), 'total_qty' => (int) $pool->total_qty,
+                'term_starts_at' => $term->starts_at, 'term_ends_at' => $term->ends_at, 'exceptions' => $exceptions,
+                'intervals' => app(EquipmentPoolAvailability::class)->segments($pool, $from, $until, CarbonImmutable::now('UTC')),
+            ];
+        }, 3);
+    }
+
+    private function readablePool(User $actor, string $resourceId): object
+    {
+        $user = User::query()->whereKey($actor->getRawOriginal('id'))->sharedLock()->first();
+        abort_if($user === null, 403);
+        $pool = DB::table('resources')->where('id', $resourceId)->where('kind', 'equipment')->sharedLock()->first();
+        abort_unless($pool !== null && (string) $pool->id === $resourceId, 404);
+        abort_if($pool->retired_at !== null, 409, 'This equipment type is retired.');
+
+        return $pool;
+    }
+
+    public function preview(User $actor, array $input): array
+    {
+        return $this->request($actor, $this->validateInput($input, true), false);
+    }
+
+    public function submit(User $actor, array $input): array
+    {
+        return $this->request($actor, $this->validateInput($input, true, true), true);
+    }
+
+    private function request(User $actor, array $data, bool $submit): array
+    {
+        return DB::transaction(function () use ($actor, $data, $submit): array {
+            // Match room submissions' parent lock order. The requester lock protects
+            // the shared quota, and the pool lock serializes all competing borrowers.
+            [$settings, $term, $policy] = $this->context();
+            [$user, $membership, $affiliation, $pool] = $this->requester($actor, $data, 'equipment');
+            $actorId = (string) $user->getRawOriginal('id');
+            $versions = array_combine(self::REVISION_FIELDS, array_map(strval(...), [
+                $user->identity_revision, $affiliation->revision, $pool->version, $term->id, $term->revision,
+                $settings->config_revision, $settings->calendar_revision, $policy->id,
+            ]));
+            $versions['expected_equipment_policy_code'] = EquipmentBookingPolicy::CODE;
+            if ($submit) {
+                $hash = $this->hash($data);
+                if ($result = $this->replay($actorId, 'reservation.submit', $data, $hash)) {
+                    return $result;
+                }
+                foreach ($versions as $field => $value) {
+                    abort_unless($data[$field] === $value, 409, 'The reviewed borrowing context changed. Preview the request again.');
+                }
+            }
+
+            abort_if($pool->retired_at !== null, 409, 'This equipment type is retired.');
+            $now = CarbonImmutable::now('UTC');
+            $exceptions = $this->exceptions((string) $term->id, (string) $pool->id);
+            $times = app(EquipmentBookingPolicy::class)->evaluate($data, $term, $exceptions, $now);
+            if ($submit) {
+                $this->expireLockedResource((string) $pool->id, $now, 'equipment');
+            }
+            $this->checkQuota($actorId, $now);
+            $capacity = $this->capacity($pool, $times, $now);
+            $quantity = (int) $data['requested_qty'];
+            abort_if($quantity > $capacity['available_qty'], 409, 'There are not enough units for the entire borrowing interval.');
+            $snapshots = [...$this->snapshots($user, $affiliation, $pool, $policy),
+                'resource_kind' => 'equipment', 'requested_qty' => $quantity,
+                'equipment_policy_code' => EquipmentBookingPolicy::CODE, 'equipment_policy_rules' => EquipmentBookingPolicy::rules()];
+            if (! $submit) {
+                return ['input' => $data, 'versions' => $versions, 'snapshots' => $snapshots, ...$times, ...$capacity];
+            }
+
+            [$group] = $this->createPendingGroup($user, $membership, $pool, $term, $policy, $quantity, $data, $times, $snapshots);
+            $this->record($actorId, $group, 'reservation.submitted', null, null, [
+                'resource_kind' => 'equipment', 'resource_id' => (string) $pool->id, 'requested_qty' => $quantity,
+            ]);
+            $result = $this->result($group);
+            $this->receipt($actorId, 'reservation.submit', $data, $hash, $result);
+            // A wait during the last writes must not let a filing across the cutoff commit.
+            if (CarbonImmutable::now('UTC') > RoomBookingPolicy::utc($times['filing_deadline'])) {
+                throw ValidationException::withMessages(['pickup_date' => 'Filing closed before submission completed.']);
+            }
+
+            return [...$result, 'replayed' => false];
+        }, 3);
+    }
+
+    private function context(): array
+    {
+        $settings = DB::table('system_settings')->where('id', 1)->sharedLock()->first();
+        abort_if($settings === null, 409, 'The borrowing term and policy need administrator review.');
+        $term = DB::table('terms')->where('id', $settings->active_term_id)->sharedLock()->first();
+        $policy = DB::table('policy_versions')->where('id', $settings->active_policy_version_id)->sharedLock()->first();
+        abort_unless($term !== null && $policy !== null && RoomBookingPolicy::utc($term->starts_at) < RoomBookingPolicy::utc($term->ends_at),
+            409, 'The borrowing term and policy need administrator review.');
+        $this->assertSupportedPolicy($policy);
+
+        return [$settings, $term, $policy];
+    }
+
+    private function capacity(object $pool, array $times, CarbonImmutable $now): array
+    {
+        $segments = app(EquipmentPoolAvailability::class)->segments($pool, $times['starts_at'], $times['ends_at'], $now);
+
+        return ['available_qty' => min(array_column($segments, 'available_qty')),
+            'shortage' => in_array(true, array_column($segments, 'shortage'), true)];
+    }
+
+    private function validateInput(array $input, bool $request = false, bool $submit = false): array
+    {
+        $id = ['required', 'string', 'regex:/\A[1-9][0-9]{0,19}\z/'];
+        $date = ['required', 'string', 'date_format:Y-m-d'];
+        $time = ['required', 'string', 'regex:/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/'];
+        $rules = ['resource_id' => $id, 'pickup_date' => $date, 'pickup_time' => $time, 'due_date' => $date, 'due_time' => $time];
+        if ($request) {
+            $rules['user_affiliation_id'] = $id;
+            $rules['requested_qty'] = ['bail', 'required', 'string', 'regex:/\A[1-9][0-9]{0,9}\z/', 'integer', 'max:2147483647'];
+            $rules['purpose'] = ['required', 'string', 'max:2000'];
+            if (is_int($input['requested_qty'] ?? null)) {
+                $input['requested_qty'] = (string) $input['requested_qty'];
+            }
+            if (is_string($input['purpose'] ?? null)) {
+                $input['purpose'] = Str::trim($input['purpose']);
+            }
+        }
+        if ($submit) {
+            foreach (self::REVISION_FIELDS as $field) {
+                $rules[$field] = ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'];
+            }
+            $rules['expected_equipment_policy_code'] = ['required', 'string', 'max:80'];
+            $rules['idempotency_key'] = $this->keyRules();
+        }
+        $this->rejectUnknown($input, array_keys($rules));
+
+        return Validator::make($input, $rules)->validate();
+    }
+}

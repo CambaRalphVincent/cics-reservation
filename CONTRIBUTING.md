@@ -6,9 +6,17 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current room workflow task
+## Current equipment borrowing batch
 
-The current task is single-occurrence room approval and rejection on
+The equipment request branch starts at the room decision checkpoint
+`2631440ef348bb0eeb6b1b76bc0310d3722f6b93`. It adds pooled availability,
+single-occurrence Pending submission and the D15/D16 storage used to account for
+outstanding units. Follow the [equipment walkthrough](README.md#equipment-borrowing-for-the-november-27-demo)
+for the owner-run tests, local setup and November 24 filing cutoff.
+
+## Earlier room decision workflow
+
+Single-occurrence room approval and rejection was implemented on
 `feature/room-booking-increment-b`, branched from the owner-confirmed clean
 Increment A checkpoint `e8e804c1636c6cd83979bfca5d2e4c9c1dfd43ef`.
 See the [decision workflow](README.md#increment-b-room-approval-and-rejection)

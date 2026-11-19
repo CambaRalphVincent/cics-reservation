@@ -8,9 +8,11 @@ use Illuminate\Console\Command;
 
 class ProcessRoomReservations extends Command
 {
-    protected $signature = 'laan:process-room-reservations {--limit=100 : Maximum resources and notifications to process (1-500)}';
+    protected $signature = 'laan:process-room-reservations {--equipment : Process equipment groups only} {--limit=100 : Maximum resources and notifications to process (1-500)}';
 
-    protected $description = 'Expire pending room holds and deliver committed room status notifications';
+    protected $aliases = ['laan:process-reservations'];
+
+    protected $description = 'Expire pending holds and deliver committed notifications for the selected resource kind';
 
     public function handle(RoomReservationService $reservations, RoomReservationOutbox $outbox): int
     {
@@ -21,9 +23,11 @@ class ProcessRoomReservations extends Command
             return self::INVALID;
         }
 
-        $expired = $reservations->expire((int) $value);
-        $delivery = $outbox->deliver((int) $value);
-        $this->info("Expired room groups: {$expired}.");
+        $equipment = (bool) $this->option('equipment');
+        $kind = $equipment ? 'equipment' : 'room';
+        $expired = $reservations->expire((int) $value, $equipment);
+        $delivery = $outbox->deliver((int) $value, $equipment);
+        $this->info("Expired {$kind} groups: {$expired}.");
         $this->line("Notifications: {$delivery['sent']} accepted by transport; {$delivery['failed']} failed; {$delivery['suppressed']} suppressed; {$delivery['skipped']} skipped.");
         $this->line('Transport acceptance does not establish inbox delivery. No recurring schedule is enabled by this command.');
 

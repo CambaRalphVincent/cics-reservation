@@ -6,13 +6,12 @@ use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
-class RoomReservationController extends Controller
+class RoomReservationController extends ReservationFormController
 {
     public function index(Request $request)
     {
@@ -24,7 +23,7 @@ class RoomReservationController extends Controller
 
     public function create(Request $request)
     {
-        return view('reservations.create', $this->choices($request));
+        return view('reservations.create', $this->choices($request, 'room'));
     }
 
     public function preview(Request $request, RoomReservationService $service)
@@ -36,7 +35,7 @@ class RoomReservationController extends Controller
                 throw $exception;
             }
 
-            return response()->view('reservations.create', [...$this->choices($request),
+            return response()->view('reservations.create', [...$this->choices($request, 'room'),
                 'draft' => $request->only(['resource_id', 'user_affiliation_id', 'date', 'start_time', 'end_time', 'purpose']),
                 'failure' => [$exception->getMessage()],
             ], 409);
@@ -120,7 +119,7 @@ class RoomReservationController extends Controller
         $request->session()->forget('room_cancellation_failed');
 
         return redirect()->route('reservations.show', ['reservation' => $reservation])
-            ->with('status', $result['replayed'] ? 'Your previous cancellation was retrieved.' : 'Your room request was cancelled.');
+            ->with('status', $result['replayed'] ? 'Your previous cancellation was retrieved.' : 'Your request was cancelled.');
     }
 
     public function availability(Request $request, RoomReservationService $service)
@@ -149,58 +148,28 @@ class RoomReservationController extends Controller
         ]);
     }
 
-    private function choices(Request $request): array
-    {
-        $resourceId = $request->input('resource_id', $request->old('resource_id', ''));
-        $membershipId = $request->input('user_affiliation_id', $request->old('user_affiliation_id', ''));
-        $validId = static fn ($id): bool => is_string($id) && preg_match('/\A[1-9][0-9]{0,19}\z/', $id) === 1;
-        $membershipQuery = DB::table('user_affiliations as memberships')->join('affiliations', 'affiliations.id', '=', 'memberships.affiliation_id')
-            ->where('memberships.user_id', $request->user()->getKey())->whereNull('memberships.withdrawn_at')
-            ->whereNotNull('memberships.confirmed_by')->whereNotNull('memberships.confirmed_at')->where('affiliations.active', true)
-            ->select(['memberships.id as id', 'affiliations.name', 'affiliations.kind']);
-
-        return [
-            'rooms' => DB::table('resources')->where('kind', 'room')->whereNull('retired_at')
-                ->orderBy('id')->cursorPaginate(20, ['*'], 'rooms_cursor', $this->cursor($request, 'rooms_cursor'))->withQueryString(),
-            'memberships' => (clone $membershipQuery)->orderBy('id')
-                ->cursorPaginate(20, ['*'], 'memberships_cursor', $this->cursor($request, 'memberships_cursor'))->withQueryString(),
-            'selectedRoom' => $validId($resourceId) ? DB::table('resources')->where('id', $resourceId)->where('kind', 'room')->whereNull('retired_at')->first() : null,
-            'selectedMembership' => $validId($membershipId) ? $membershipQuery->where('memberships.id', $membershipId)->first() : null,
-        ];
-    }
-
     private function detail(Request $request, string $id): array
     {
-        $record = DB::table('reservation_groups')->where('id', $id)->where('requester_id', $request->user()->getKey())->first();
-        abort_if($record === null, 404);
+        $record = DB::table('reservation_groups as g')->join('resources', 'resources.id', '=', 'g.resource_id')
+            ->where('g.id', $id)->where('g.requester_id', $request->user()->getKey())
+            ->first(['g.*', 'resources.kind as resource_kind']);
+        abort_unless($record !== null && (string) $record->id === $id, 404);
         $occurrences = DB::table('reservation_occurrences')->where('group_id', $record->id)->orderBy('sequence')->get();
         $expired = CarbonImmutable::parse($record->fixed_expiry, 'UTC')->lte(now()->utc());
         $state = $record->decision_state === 'pending' && $expired ? 'expired' : $record->decision_state;
         $canCancel = $occurrences->count() === 1 && in_array($state, ['pending', 'approved'], true)
             && CarbonImmutable::parse($occurrences->first()->starts_at, 'UTC')->gt(now()->utc());
+        $isEquipment = $record->resource_kind === 'equipment';
+        if ($isEquipment && $canCancel) {
+            $canCancel = ! DB::table('equipment_loans')->where('occurrence_id', $occurrences->first()->id)->exists();
+        }
 
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),
-            'occurrences' => $occurrences, 'state' => $state, 'canCancel' => $canCancel,
+            'occurrences' => $occurrences, 'isEquipment' => $isEquipment, 'state' => $state, 'canCancel' => $canCancel,
             'history' => RoomReservationHistory::query((string) $record->id)
                 ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'notifications' => DB::table('notification_outbox')->where('group_id', $record->id)
                 ->where('recipient_id', $request->user()->getKey())->orderBy('id')->limit(20)->get(['kind', 'delivery_state', 'due_at']),
         ];
-    }
-
-    private function cursor(Request $request, string $name = 'cursor'): ?Cursor
-    {
-        $value = $request->query($name);
-        if ($value === null) {
-            return null;
-        }
-        abort_unless(is_string($value) && strlen($value) <= 512, 422);
-        $decoded = json_decode(base64_decode(strtr($value, '-_', '+/'), true) ?: '', true);
-        abort_unless(is_array($decoded) && count($decoded) === 2 && isset($decoded['id'], $decoded['_pointsToNextItems'])
-            && (is_string($decoded['id']) || is_int($decoded['id']))
-            && preg_match('/\A[1-9][0-9]{0,19}\z/', (string) $decoded['id']) === 1
-            && is_bool($decoded['_pointsToNextItems']), 422);
-
-        return new Cursor(['id' => $decoded['id']], $decoded['_pointsToNextItems']);
     }
 }

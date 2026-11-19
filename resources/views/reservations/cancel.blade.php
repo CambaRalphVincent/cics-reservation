@@ -4,7 +4,8 @@
         <a class="underline text-indigo-700" href="{{ route('reservations.show', ['reservation' => $reservation->id]) }}">{{ __('Back to request') }}</a>
         @foreach ($failure as $message)<p class="text-sm text-red-700" role="alert">{{ $message }}</p>@endforeach
         <p class="break-all">{{ $reservation->public_reference }}</p><p>{{ $snapshots['resource_label'] }} · {{ ucfirst($state) }}</p>
-        @foreach ($occurrences as $occurrence)<p>{{ \Carbon\CarbonImmutable::parse($occurrence->starts_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }} – {{ \Carbon\CarbonImmutable::parse($occurrence->ends_at, 'UTC')->setTimezone('Asia/Manila')->format('H:i') }} {{ __('Manila') }}</p>@endforeach
+        @foreach ($occurrences as $occurrence)<p>{{ \Carbon\CarbonImmutable::parse($occurrence->starts_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }} – {{ \Carbon\CarbonImmutable::parse($occurrence->ends_at, 'UTC')->setTimezone('Asia/Manila')->format($isEquipment ? 'd M Y H:i' : 'H:i') }} {{ __('Manila') }}</p>@endforeach
+        @if ($isEquipment)<p>{{ __('Requested quantity') }}: {{ $reservation->requested_qty }}</p>@endif
         <p class="text-sm text-gray-600">{{ __('Cancellation releases this occurrence’s hold and keeps its history. The server rechecks ownership, state and start time before saving.') }}</p>
         @if (! $canCancel)<p class="text-sm text-red-700">{{ __('This request is not currently eligible for cancellation.') }}</p>@endif
         @if ($expectedVersion !== (string) $reservation->version)<p class="text-sm text-red-700" role="alert">{{ __('This request changed after your review. Reload before deciding again.') }}</p>@endif
