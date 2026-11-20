@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Reservations;
 
+use App\Services\EquipmentReservationService;
 use App\Services\RoomBookingPolicy;
 use App\Services\RoomReservationOutbox;
 use App\Services\RoomReservationService;
@@ -14,6 +15,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Tests\Support\EquipmentBookingFixtures;
 use Tests\Support\RoomBookingFixtures;
 use Tests\Support\RoomDecisionFixtures;
 use Tests\TestCase;
@@ -60,33 +62,42 @@ class RoomReservationOutboxTest extends TestCase
 
     public static function decisions(): array
     {
-        return [['approve', 'Approved'], ['reject', 'Rejected']];
+        return [
+            'room approval' => [false, 'approve', 'Approved'],
+            'room rejection' => [false, 'reject', 'Rejected'],
+            'equipment approval' => [true, 'approve', 'Approved'],
+            'equipment rejection' => [true, 'reject', 'Rejected'],
+        ];
     }
 
     #[DataProvider('decisions')]
-    public function test_decision_notice_uses_the_saved_outcome_and_keeps_review_details_private(string $decision, string $status): void
+    public function test_decision_notice_uses_the_saved_outcome_and_keeps_review_details_private(bool $equipment, string $decision, string $status): void
     {
-        $fixture = RoomDecisionFixtures::pending();
+        $fixture = $equipment ? EquipmentBookingFixtures::pendingDecision() : RoomDecisionFixtures::pending();
         $transport = $this->transport();
         $outbox = app(RoomReservationOutbox::class);
-        $this->assertSame(1, $outbox->deliver()['sent']);
+        $this->assertSame(1, $outbox->deliver(equipment: $equipment)['sent']);
         $transport->flush();
 
         $reason = 'Private synthetic paper review details.';
-        $command = RoomDecisionFixtures::command($decision, ['reason' => $reason]);
-        $service = app(RoomReservationService::class);
+        $command = $equipment
+            ? EquipmentBookingFixtures::decision($decision, ['reason' => $reason])
+            : RoomDecisionFixtures::command($decision, ['reason' => $reason]);
+        $service = $equipment ? app(EquipmentReservationService::class) : app(RoomReservationService::class);
         $service->decide($fixture['reviewer'], $fixture['group'], $command);
         $service->decide($fixture['reviewer'], $fixture['group'], $command);
+        $this->assertSame(0, $outbox->deliver(equipment: ! $equipment)['sent']);
         $this->assertCount(0, $transport->messages());
-        $this->assertSame(1, $outbox->deliver()['sent']);
-        $this->assertSame(0, $outbox->deliver()['sent']);
+        $this->assertSame(1, $outbox->deliver(equipment: $equipment)['sent']);
+        $this->assertSame(0, $outbox->deliver(equipment: $equipment)['sent']);
         $this->assertCount(1, $transport->messages());
 
         $message = $transport->messages()->first()->getOriginalMessage();
         $this->assertSame($fixture['requester']->email, $message->getTo()[0]->getAddress());
+        $this->assertStringContainsString($fixture['reference'], $message->getTextBody());
         $this->assertStringContainsString($status, $message->getTextBody());
         $this->assertStringNotContainsString($reason, $message->getTextBody());
-        $this->assertStringNotContainsString($fixture['input']['purpose'], $message->getTextBody());
+        $this->assertStringNotContainsString($fixture[$equipment ? 'equipment_input' : 'input']['purpose'], $message->getTextBody());
     }
 
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void

@@ -14,13 +14,14 @@ class EquipmentPoolAvailability
      * The caller holds the pool resource lock. Each segment includes its start and
      * excludes its end. Equal-time deltas combine before the next segment begins.
      */
-    public function segments(object $pool, string $start, string $end, CarbonImmutable $now): array
+    public function segments(object $pool, string $start, string $end, CarbonImmutable $now, ?string $ownOccurrence = null): array
     {
         $baseline = (int) $pool->total_qty - (int) $pool->unavailable_on_hand - $this->outstanding((string) $pool->id);
         $holds = DB::table('reservation_groups as g')
             ->join('reservation_occurrences as o', 'o.group_id', '=', 'g.id')
             ->leftJoin('equipment_loans as l', 'l.occurrence_id', '=', 'o.id')
             ->where('g.resource_id', $pool->id)->whereNull('l.id')
+            ->when($ownOccurrence !== null, fn ($query) => $query->where('o.id', '<>', $ownOccurrence))
             ->where('o.starts_at', '<', $end)->where('o.ends_at', '>', $start)
             ->where(fn ($q) => $q->where('o.state', 'approved')->orWhere(fn ($p) => $p
                 ->where('o.state', 'pending')->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))))

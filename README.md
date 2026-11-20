@@ -21,8 +21,8 @@ from **10:15 to 11:15 Asia/Manila**. Preview leaves five available. After submis
 the same interval shows two, and an adjacent interval starting at 11:15 shows five.
 A request for three more in the first interval should fail. With the reviewed
 holiday-free calendar, file by **Tuesday, November 24 at 17:00 Manila**. The hold
-expires at pickup unless a decision has been recorded. Equipment approval, release
-and return screens belong to the subsequent demo batches.
+expires at pickup unless a decision has been recorded. See the staff walkthrough
+below to approve or reject a request before pickup.
 
 On November 19 the local walkthrough verified the three-laptop Pending hold for
 10:15–11:15 Manila on November 27. Two laptops were available during the hold,
@@ -32,6 +32,52 @@ preview exceeded available stock. After print fix `c881791`, its short letter,
 signatures and provisional note fit on one A4 portrait sheet with default
 margins. The parent SDLC workspace holds the screenshots, test results and
 verification limits. [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026)
+
+### Equipment approval and rejection (US-12)
+
+Sign in as a verified dean’s office reviewer in a separate browser session.
+Open **Review assigned equipment requests** on the dashboard. The queue at
+`/staff/equipment-decisions` requires the current `reservation.view-assigned`
+permission and an active view assignment for the specific pool. Recording a
+decision requires `reservation.decide-assigned` and an active decision
+assignment for that pool. For Demo Laptops, check the resource ID from setup
+(2 in the November 19 walkthrough). Room assignments apply only to their rooms.
+
+1. Open the three-laptop Pending request for **November 27, 10:15–11:15 Manila**
+   before its 10:15 pickup. Check the quantity and handoff times against the
+   signed letter, confirm signed-paper review and approve.
+2. As the requester, open **My reservations** and check the Approved status
+   and decision history. The pool should still show **two** laptops available
+   during the interval because approval converts the existing three-unit hold.
+3. For rejection, open a different, still-Pending request. Missing or
+   incomplete paperwork is sufficient grounds to reject. Enter a reason the
+   requester can read. Check the Rejected status and reason as the requester,
+   then check that the pool has regained the held units. The November 24–26
+   request can serve this step only before its November 24 pickup at 08:24 Manila.
+
+The requester cannot decide their own request. Both decisions check current
+authority, reviewed versions and saved expiry. Approval also rechecks the saved
+handoffs and full quantity against live stock, other reservations and units
+still on loan. The equipment pool lock serializes this check with submissions.
+The transaction records the decision, audit event, notification and command
+receipt together. The staff path reuses Laravel 13.33.0 transactions and Blade,
+Spatie 8.3.0 grant tables, D05 assignments and the existing equipment stock
+calculation. The equipment processor below delivers committed notices.
+Release and return are separate custody steps.
+
+From the application root, use the isolated profiles in [TESTING.md](TESTING.md).
+The MySQL suite rebuilds the disposable local `cics_reservation_testing`
+database. Run the profiles sequentially.
+
+~~~powershell
+$cases = 'EquipmentReservation|RoomReservationDecision|RoomReservationOutbox'; php vendor/bin/pest --configuration=phpunit.xml --filter="$cases" --stop-on-failure; if ($LASTEXITCODE -eq 0) { php vendor/bin/pest --configuration=phpunit.mysql.xml --filter="$cases" --stop-on-failure }; $LASTEXITCODE
+~~~
+
+On November 20, 2026 the owner ran this filter. SQLite passed 83 tests
+(623 assertions) and skipped the 11 InnoDB-only cases. MySQL passed all 94
+tests (715 assertions), including competing approvals and a competing loan
+that reduced available stock. The command exited 0. The equipment decision
+browser walkthrough and full regression suite are pending for this batch.
 
 ### How the pool is counted
 
@@ -235,7 +281,7 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-Equipment approval, release and return, role/scope administration and deployment readiness remain open.
+The current branch adds equipment approval and rejection. Equipment release and return, role/scope administration and deployment readiness remain open.
 The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at

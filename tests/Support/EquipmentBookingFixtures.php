@@ -26,6 +26,20 @@ class EquipmentBookingFixtures
         return [...$room, 'pool' => $pool, 'window' => $window, 'equipment_input' => $input];
     }
 
+    public static function pendingDecision(): array
+    {
+        $fixture = self::make();
+        $saved = app(EquipmentReservationService::class)->submit($fixture['requester'], self::command($fixture));
+        RoomDecisionFixtures::assign($fixture['reviewer'], $fixture['pool']);
+
+        return [...$fixture, 'group' => $saved['group_id'], 'reference' => $saved['public_reference']];
+    }
+
+    public static function decision(string $action = 'approve', array $overrides = []): array
+    {
+        return RoomDecisionFixtures::command($action, ['expected_resource_version' => '0', ...$overrides]);
+    }
+
     public static function largeApprovedPool(array $fixture): void
     {
         DB::table('resources')->where('id', $fixture['pool'])->update(['total_qty' => 5000]);

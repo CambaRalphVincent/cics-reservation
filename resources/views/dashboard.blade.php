@@ -28,6 +28,12 @@
                     @if (app(\App\Services\RoomDecisionAccess::class)->canOpenQueue(auth()->user()))
                         <p class="mt-4"><a href="{{ route('staff.room-decisions.index') }}" class="text-sm underline text-indigo-700">{{ __('Review assigned room requests') }}</a></p>
                     @endif
+                    @if (session('equipment_decision_status'))
+                        <p class="mt-4 text-green-700" role="status">{{ session('equipment_decision_status') }}</p>
+                    @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->canOpenQueue(auth()->user()))
+                        <p class="mt-4"><a href="{{ route('staff.equipment-decisions.index') }}" class="text-sm underline text-indigo-700">{{ __('Review assigned equipment requests') }}</a></p>
+                    @endif
                     @if (app(\App\Services\CurrentAdministrativeAccess::class)->allows(auth()->user(), 'resource.manage'))
                         <p class="mt-4"><a href="{{ route('rooms.index') }}" class="text-sm underline text-indigo-700">{{ __('Manage room catalog') }}</a></p>
                     @endif

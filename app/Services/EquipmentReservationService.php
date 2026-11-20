@@ -85,6 +85,42 @@ class EquipmentReservationService
         return $this->request($actor, $this->validateInput($input, true, true), true);
     }
 
+    public function decide(User $actor, string $groupId, array $input): array
+    {
+        return $this->decideReservation($actor, $groupId, $input, 'equipment');
+    }
+
+    private function checkApproval(object $group, object $occurrence, object $pool, object $term, CarbonImmutable $now): void
+    {
+        $pickup = RoomBookingPolicy::utc($occurrence->starts_at);
+        $due = RoomBookingPolicy::utc($occurrence->ends_at);
+        $quantity = (int) $group->requested_qty;
+        $snapshot = json_decode($group->snapshots, true, 512, JSON_THROW_ON_ERROR);
+        abort_unless(($snapshot['resource_kind'] ?? null) === 'equipment'
+            && ($snapshot['requested_qty'] ?? null) === $quantity
+            && $pickup->equalTo(RoomBookingPolicy::utc($group->fixed_expiry)),
+            409, 'The saved equipment hold differs from the request.');
+        $savedRules = $snapshot['equipment_policy_rules'] ?? null;
+        $rules = EquipmentBookingPolicy::rules();
+        abort_unless(($snapshot['equipment_policy_code'] ?? null) === EquipmentBookingPolicy::CODE && is_array($savedRules),
+            409, 'The saved borrowing policy requires review.');
+        // JSON object key order can differ between SQLite and MySQL.
+        ksort($savedRules);
+        ksort($rules);
+        abort_unless($savedRules === $rules, 409, 'The saved borrowing policy requires review.');
+
+        $exceptions = $this->exceptions((string) $term->id, (string) $pool->id);
+        $errors = app(EquipmentBookingPolicy::class)->intervalErrors($pickup, $due, $term, $exceptions);
+        if ($errors !== []) {
+            abort(409, reset($errors));
+        }
+        // This occurrence already holds its full quantity. Only competing obligations
+        // count against the capacity available to convert its hold into a commitment.
+        $times = ['starts_at' => RoomBookingPolicy::stamp($pickup), 'ends_at' => RoomBookingPolicy::stamp($due)];
+        $capacity = $this->capacity($pool, $times, $now, (string) $occurrence->id);
+        abort_if($quantity > $capacity['available_qty'], 409, 'There are not enough units to approve the full requested quantity.');
+    }
+
     private function request(User $actor, array $data, bool $submit): array
     {
         return DB::transaction(function () use ($actor, $data, $submit): array {
@@ -154,9 +190,9 @@ class EquipmentReservationService
         return [$settings, $term, $policy];
     }
 
-    private function capacity(object $pool, array $times, CarbonImmutable $now): array
+    private function capacity(object $pool, array $times, CarbonImmutable $now, ?string $ownOccurrence = null): array
     {
-        $segments = app(EquipmentPoolAvailability::class)->segments($pool, $times['starts_at'], $times['ends_at'], $now);
+        $segments = app(EquipmentPoolAvailability::class)->segments($pool, $times['starts_at'], $times['ends_at'], $now, $ownOccurrence);
 
         return ['available_qty' => min(array_column($segments, 'available_qty')),
             'shortage' => in_array(true, array_column($segments, 'shortage'), true)];

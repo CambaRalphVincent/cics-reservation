@@ -11,6 +11,115 @@ use Illuminate\Validation\ValidationException;
 
 trait ReservationSubmissionSupport
 {
+    private function decideReservation(User $actor, string $groupId, array $input, string $kind): array
+    {
+        $this->validateId($groupId);
+        $data = $this->validateDecision($input, $kind);
+        $actorId = (string) $actor->getRawOriginal('id');
+        $hash = $this->hash(['group_id' => $groupId, ...$data]);
+
+        return DB::transaction(function () use ($groupId, $actorId, $data, $hash, $kind): array {
+            // The initial read discovers immutable parents only. Every decision below
+            // uses current locking reads, including after a MySQL snapshot or lock wait.
+            $parents = DB::table('reservation_groups')->where('id', $groupId)->first(['term_id', 'resource_id', 'requester_id', 'policy_version_id']);
+            abort_if($parents === null, 404);
+            $settings = DB::table('system_settings')->where('id', 1)->sharedLock()->first();
+            $term = DB::table('terms')->where('id', $parents->term_id)->sharedLock()->firstOrFail();
+            $savedPolicy = $data['decision'] === 'approve'
+                ? DB::table('policy_versions')->where('id', $parents->policy_version_id)->sharedLock()->firstOrFail() : null;
+            $users = User::query()->whereIn('id', [$actorId, $parents->requester_id])->orderBy('id')->lockForUpdate()->get();
+            $reviewer = $users->first(fn ($user) => (string) $user->getRawOriginal('id') === $actorId);
+            $reviewer?->setKeyType('string');
+            $resource = DB::table('resources')->where('id', $parents->resource_id)->lockForUpdate()->first();
+            abort_unless($reviewer !== null && $resource?->kind === $kind, 404);
+            $access = $kind === 'equipment' ? app(EquipmentDecisionAccess::class) : app(RoomDecisionAccess::class);
+            $scope = $access->scope($reviewer, (string) $resource->id, RoomDecisionAccess::DECIDE, true);
+            abort_if($scope === null, 404);
+            $group = DB::table('reservation_groups')->where('id', $groupId)->lockForUpdate()->firstOrFail();
+            abort_unless((string) $group->id === $groupId && (string) $group->resource_id === (string) $resource->id
+                && (string) $group->term_id === (string) $term->id
+                && (string) $group->requester_id === (string) $parents->requester_id
+                && (string) $group->policy_version_id === (string) $parents->policy_version_id, 404);
+            abort_if((string) $group->requester_id === $actorId, 403, 'An independent assigned approver must decide this request.');
+            $occurrences = DB::table('reservation_occurrences')->where('group_id', $groupId)->orderBy('id')->limit(2)->lockForUpdate()->get();
+            abort_unless($occurrences->count() === 1, 409, 'This review is for a single occurrence.');
+            $occurrence = $occurrences->first();
+
+            if ($result = $this->replay($actorId, 'reservation.decide', $data, $hash)) {
+                return $result;
+            }
+            abort_unless($settings !== null && $data['expected_version'] === (string) $group->version
+                && ($kind !== 'equipment' || $data['expected_resource_version'] === (string) $resource->version)
+                && $data['expected_scope_revision'] === (string) $scope->revision
+                && $data['expected_term_revision'] === (string) $term->revision
+                && $data['expected_config_revision'] === (string) $settings->config_revision
+                && $data['expected_calendar_revision'] === (string) $settings->calendar_revision,
+                409, 'The request or its review context changed. Review it again.');
+            abort_unless($group->decision_state === 'pending' && $occurrence->state === 'pending', 409, 'This request is no longer pending.');
+            if ($kind === 'equipment') {
+                abort_if(DB::table('equipment_loans')->where('occurrence_id', $occurrence->id)->sharedLock()->first(['id']) !== null,
+                    409, 'This equipment occurrence already has a release record.');
+            }
+            $expiry = RoomBookingPolicy::utc($group->fixed_expiry);
+            $now = CarbonImmutable::now('UTC');
+            abort_if($now >= $expiry, 409, 'The pending hold has expired.');
+
+            $before = $this->eventSnapshot($group);
+            $nextVersion = $this->nextVersion($group);
+            $approved = $data['decision'] === 'approve';
+            if ($approved) {
+                $this->assertSupportedPolicy($savedPolicy);
+                $this->checkApproval($group, $occurrence, $resource, $term, $now);
+            }
+            if ($kind === 'room') {
+                $claims = DB::table('room_claims')->where('occurrence_id', $occurrence->id);
+                if ($approved) {
+                    $claims->update(['pending_expires_at' => null]);
+                } else {
+                    $claims->delete();
+                }
+            }
+            $group->decision_state = $approved ? 'approved' : 'rejected';
+            $group->version = $nextVersion;
+            DB::table('reservation_groups')->where('id', $groupId)->update(['decision_state' => $group->decision_state, 'version' => $nextVersion]);
+            DB::table('reservation_occurrences')->where('id', $occurrence->id)->update(['state' => $group->decision_state]);
+            $this->record($actorId, $group, 'reservation.'.$group->decision_state, $before, $data['reason'], [
+                'paper_reviewed' => $data['paper_reviewed'], 'actor_name' => $reviewer->name,
+            ]);
+            $result = ['group_id' => $groupId, 'state' => $group->decision_state, 'version' => (string) $nextVersion];
+            $this->receipt($actorId, 'reservation.decide', $data, $hash, $result);
+            // A wait on any late write rolls back the entire decision at the boundary.
+            abort_if(CarbonImmutable::now('UTC') >= $expiry, 409, 'The pending hold has expired.');
+
+            return [...$result, 'replayed' => false];
+        }, 3);
+    }
+
+    private function validateDecision(array $input, string $kind): array
+    {
+        $revision = ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'];
+        $rules = [
+            'decision' => ['required', 'string', 'in:approve,reject'],
+            'paper_reviewed' => ['required_if:decision,approve', 'nullable', 'string', 'in:1'],
+            'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:1000'],
+            'expected_version' => $revision, 'expected_scope_revision' => $revision,
+            'expected_term_revision' => $revision, 'expected_calendar_revision' => $revision,
+            'expected_config_revision' => $revision, 'idempotency_key' => $this->keyRules(),
+        ];
+        if ($kind === 'equipment') {
+            $rules['expected_resource_version'] = $revision;
+        }
+        $this->rejectUnknown($input, array_keys($rules));
+        if (is_string($input['reason'] ?? null)) {
+            $input['reason'] = Str::trim($input['reason']);
+        }
+        $data = Validator::make($input, $rules)->validate();
+        $data['paper_reviewed'] = ($data['paper_reviewed'] ?? null) === '1';
+        $data['reason'] = ($data['reason'] ?? '') === '' ? null : $data['reason'];
+
+        return $data;
+    }
+
     private function createPendingGroup(User $user, object $membership, object $resource, object $term, object $policy, int $quantity, array $data, array $times, array $snapshots): array
     {
         $reference = (string) Str::uuid();

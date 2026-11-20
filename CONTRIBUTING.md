@@ -6,7 +6,17 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment borrowing batch
+## Current equipment decision batch
+
+The owner created `feature/equipment-borrowing-decisions` from the clean
+November 19 checkpoint `20b3701e8d545b61bfa6f5942886865bebf4f463`.
+US-12 adds the staff decision path for a single equipment occurrence. Review
+the assignment checks, the stock recheck under the pool lock and the transaction
+that writes the outcome, history, notification and command receipt. The next
+batches cover physical release and return. See the
+[staff demo and focused checks](README.md#equipment-approval-and-rejection-us-12).
+
+## Earlier equipment request batch
 
 The equipment request branch starts at the room decision checkpoint
 `2631440ef348bb0eeb6b1b76bc0310d3722f6b93`. It adds pooled availability,
@@ -17,7 +27,7 @@ for the owner-run tests, local setup and November 24 filing cutoff.
 The owner confirmed equipment implementation `aee9281` and the clean A4 print
 fix `c881791` on `feature/equipment-borrowing-requests`. The checkpoint links
 the initial test failure, passing focused runs and browser evidence. Equipment
-approval, release and return are subsequent batches. [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026)
+approval, release and return were still open at that checkpoint. [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026)
 
 ## Earlier room decision workflow
 

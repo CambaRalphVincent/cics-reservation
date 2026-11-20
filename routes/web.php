@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
+use App\Http\Controllers\EquipmentDecisionController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
@@ -110,6 +111,14 @@ Route::middleware(['auth', 'verified'])->prefix('staff/room-decisions')->name('s
     Route::get('/{reservation}', [RoomDecisionController::class, 'show'])->where('reservation', '[1-9][0-9]{0,19}')
         ->middleware('throttle:room-decision-read')->name('show');
     Route::post('/{reservation}', [RoomDecisionController::class, 'update'])->where('reservation', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-decision-write')->name('update');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('staff/equipment-decisions')->name('staff.equipment-decisions.')->group(function () {
+    Route::get('/', [EquipmentDecisionController::class, 'index'])->middleware('throttle:room-decision-read')->name('index');
+    Route::get('/{reservation}', [EquipmentDecisionController::class, 'show'])->where('reservation', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:room-decision-read')->name('show');
+    Route::post('/{reservation}', [EquipmentDecisionController::class, 'update'])->where('reservation', '[1-9][0-9]{0,19}')
         ->middleware('throttle:room-decision-write')->name('update');
 });
 
