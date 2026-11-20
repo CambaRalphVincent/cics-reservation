@@ -43,17 +43,19 @@ decision requires `reservation.decide-assigned` and an active decision
 assignment for that pool. For Demo Laptops, check the resource ID from setup
 (2 in the November 19 walkthrough). Room assignments apply only to their rooms.
 
-1. Open the three-laptop Pending request for **November 27, 10:15–11:15 Manila**
-   before its 10:15 pickup. Check the quantity and handoff times against the
-   signed letter, confirm signed-paper review and approve.
+The November 20 walkthrough used two three-laptop requests. Both now have a
+recorded decision. For a repeat walkthrough, file two new requests for separate
+eligible intervals and record availability while each hold is Pending.
+
+1. Before the first request’s pickup, compare its reference, quantity and
+   handoff times with the signed paper. Confirm the review and approve.
 2. As the requester, open **My reservations** and check the Approved status
-   and decision history. The pool should still show **two** laptops available
-   during the interval because approval converts the existing three-unit hold.
-3. For rejection, open a different, still-Pending request. Missing or
-   incomplete paperwork is sufficient grounds to reject. Enter a reason the
-   requester can read. Check the Rejected status and reason as the requester,
-   then check that the pool has regained the held units. The November 24–26
-   request can serve this step only before its November 24 pickup at 08:24 Manila.
+   and history. Availability during that interval should match the count
+   before approval because the same units were already held.
+3. Open the other Pending request before its pickup. For missing or incomplete
+   paperwork, reject it with a reason the requester can read. Check the
+   Rejected status and reason as the requester. Verify that the pool regained
+   the held units during that interval.
 
 The requester cannot decide their own request. Both decisions check current
 authority, reviewed versions and saved expiry. Approval also rechecks the saved
@@ -76,8 +78,24 @@ $cases = 'EquipmentReservation|RoomReservationDecision|RoomReservationOutbox'; p
 On November 20, 2026 the owner ran this filter. SQLite passed 83 tests
 (623 assertions) and skipped the 11 InnoDB-only cases. MySQL passed all 94
 tests (715 assertions), including competing approvals and a competing loan
-that reduced available stock. The command exited 0. The equipment decision
-browser walkthrough and full regression suite are pending for this batch.
+that reduced available stock. The command exited 0.
+
+On November 20, the owner verified both decisions in separate local reviewer
+and requester sessions on implementation commit `93cbd5d`. Demo Administrator
+approved the November 27 request. Demo Requester saw Approved and two of five
+laptops available from 10:15 to 11:15 Manila, with five available on either
+side. Rejection of the November 24–26 request restored its interval from two
+to five, and the requester saw the missing-signature reason. The first
+screenshots showed Pending notices. The owner then ran the equipment
+processor with the local log mailer. It accepted four notices, reported zero
+failures, suppressions or skips, and expired zero groups (exit 0).
+Demo Requester saw both submission notices and both decision notices as Sent.
+Inbox delivery remains unverified. [November 20 US-12 checkpoint](../DOCUMENTS.md#equipment-decision-checkpoint-on-20-november-2026)
+
+The owner ran the full suites on `93cbd5d` with only README and CONTRIBUTING
+edits reported. SQLite passed 689 tests with 5,847 assertions in 47.45 s and
+skipped 56 MySQL-specific cases. MySQL passed all 745 with 6,873 assertions
+in 386.14 s. Both profiles exited 0. [Full logs and requester screenshots](../DOCUMENTS.md#us-12-notification-and-regression-results)
 
 ### How the pool is counted
 
@@ -262,7 +280,7 @@ records the evidence and confirmed shared baseline.
 | [TESTING.md](TESTING.md) | Private test settings, isolated SQLite/MySQL setup, exact manual test commands, and recovery |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | AI pair-programming instructions; Git and database tests remain manual |
 
-The project is in **Development**. The [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026) records pooled stock and Pending equipment requests. The earlier [Increment B checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
+The project is in **Development**. The [20 November US-12 checkpoint](../DOCUMENTS.md#equipment-decision-checkpoint-on-20-november-2026) records the two equipment decisions and their effects on stock. The [19 November equipment checkpoint](../DOCUMENTS.md#equipment-borrowing-checkpoint-on-19-november-2026) records pooled stock and Pending equipment requests. The earlier [Increment B checkpoint](../DOCUMENTS.md#room-booking-increment-b-checkpoint-on-18-november-2026)
 records independent room decisions, requester history and local notification processing.
 
 For Increment A, the owner confirmed implementation commit `b6de7cc` and later clean print-fix
@@ -281,7 +299,7 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-The current branch adds equipment approval and rejection. Equipment release and return, role/scope administration and deployment readiness remain open.
+The local walkthrough verified equipment approval and rejection on November 20. Equipment release and return, role/scope administration and deployment readiness remain open.
 The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at

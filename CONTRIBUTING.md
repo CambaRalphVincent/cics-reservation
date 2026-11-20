@@ -16,6 +16,14 @@ that writes the outcome, history, notification and command receipt. The next
 batches cover physical release and return. See the
 [staff demo and focused checks](README.md#equipment-approval-and-rejection-us-12).
 
+The owner committed the reviewed implementation locally at `93cbd5d`.
+The November 20 walkthrough verified approval and rejection using separate
+reviewer and requester accounts. The SDLC record includes the stock comparison,
+focused tests and first Pending notices. The follow-up records four notices
+accepted by the local log mailer, both decisions visible as Sent to the
+requester, and passing full SQLite and MySQL runs. The next equipment batch
+is US-14 physical release. [November 20 US-12 checkpoint](../DOCUMENTS.md#equipment-decision-checkpoint-on-20-november-2026) · [Notification and regression results](../DOCUMENTS.md#us-12-notification-and-regression-results)
+
 ## Earlier equipment request batch
 
 The equipment request branch starts at the room decision checkpoint
