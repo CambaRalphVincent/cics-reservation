@@ -16,6 +16,12 @@ audit and retry receipt committed under the pool lock. The requester retains
 the approved decision and can see the actual handover. See the
 [release walkthrough and focused checks](README.md#equipment-release-at-pickup-us-14).
 
+The owner committed physical release locally at `d6e81c0`. On November 23 the
+custodian and borrower verified the three-unit release in an isolated SQLite
+browser rehearsal. The next US-14 criterion is an explicit, reasoned no-show
+for an approved occurrence that remained uncollected at the cutoff. US-15
+covers full and partial returns. [SDLC checkpoint and evidence](../DOCUMENTS.md#us-14-equipment-handover-rehearsal-on-23-november-2026)
+
 ## Equipment decision checkpoint
 
 The owner created `feature/equipment-borrowing-decisions` from the clean

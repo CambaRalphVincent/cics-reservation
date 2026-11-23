@@ -157,7 +157,14 @@ and the loan count stayed at zero. At the end of the closure the form reopened.
 
 The focused and full sequences each exited 0. Both full profiles selected
 769 cases. The supplied full SQLite transcript begins partway through the run
-and includes its summary. The local browser handover remains open.
+and includes its summary.
+
+The November 23 browser rehearsal passed for both accounts on isolated SQLite.
+Rehearsal Custodian recorded all three laptops during the 14:43–15:13 pickup
+window. Rehearsal Borrower saw the Approved decision, three units released at
+14:47:45 Manila, due at 15:43, and the custodian’s `equipment.released` history
+entry. The local MySQL walkthrough for request 6 remains scheduled for its
+November 27 pickup window. [US-14 rehearsal and regression evidence](../DOCUMENTS.md#us-14-equipment-handover-rehearsal-on-23-november-2026)
 
 ### How the pool is counted
 
