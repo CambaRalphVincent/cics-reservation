@@ -6,7 +6,17 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment decision batch
+## Current equipment release batch
+
+The owner created `feature/equipment-borrowing-release` at the clean US-12
+documentation commit `279097c`. This batch adds physical release for a single
+approved occurrence on the existing D15 loan schema. Review the separation of
+view and release assignments, the exclusive pickup cutoff, and the loan,
+audit and retry receipt committed under the pool lock. The requester retains
+the approved decision and can see the actual handover. See the
+[release walkthrough and focused checks](README.md#equipment-release-at-pickup-us-14).
+
+## Equipment decision checkpoint
 
 The owner created `feature/equipment-borrowing-decisions` from the clean
 November 19 checkpoint `20b3701e8d545b61bfa6f5942886865bebf4f463`.

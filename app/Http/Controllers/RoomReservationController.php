@@ -154,14 +154,20 @@ class RoomReservationController extends ReservationFormController
             ->where('g.id', $id)->where('g.requester_id', $request->user()->getKey())
             ->first(['g.*', 'resources.kind as resource_kind']);
         abort_unless($record !== null && (string) $record->id === $id, 404);
-        $occurrences = DB::table('reservation_occurrences')->where('group_id', $record->id)->orderBy('sequence')->get();
+        $isEquipment = $record->resource_kind === 'equipment';
+        $occurrencesQuery = DB::table('reservation_occurrences as o')
+            ->where('o.group_id', $record->id)->orderBy('o.sequence');
+        if ($isEquipment) {
+            $occurrencesQuery->leftJoin('equipment_loans as loan', 'loan.occurrence_id', '=', 'o.id')
+                ->select(['o.*', 'loan.id as loan_id', 'loan.released_qty', 'loan.released_at', 'loan.due_at as loan_due_at']);
+        }
+        $occurrences = $occurrencesQuery->get();
         $expired = CarbonImmutable::parse($record->fixed_expiry, 'UTC')->lte(now()->utc());
         $state = $record->decision_state === 'pending' && $expired ? 'expired' : $record->decision_state;
         $canCancel = $occurrences->count() === 1 && in_array($state, ['pending', 'approved'], true)
             && CarbonImmutable::parse($occurrences->first()->starts_at, 'UTC')->gt(now()->utc());
-        $isEquipment = $record->resource_kind === 'equipment';
         if ($isEquipment && $canCancel) {
-            $canCancel = ! DB::table('equipment_loans')->where('occurrence_id', $occurrences->first()->id)->exists();
+            $canCancel = $occurrences->first()->loan_id === null;
         }
 
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),

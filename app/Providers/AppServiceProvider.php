@@ -43,6 +43,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('reservation-write', static fn (Request $request) => Limit::perMinute(6)->by('reservation-write:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('room-decision-read', static fn (Request $request) => Limit::perMinute(60)->by('room-decision-read:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('room-decision-write', static fn (Request $request) => Limit::perMinute(6)->by('room-decision-write:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('equipment-release-read', static fn (Request $request) => Limit::perMinute(60)->by('equipment-release-read:'.$request->user()->getAuthIdentifier()));
+        RateLimiter::for('equipment-release-write', static fn (Request $request) => Limit::perMinute(6)->by('equipment-release-write:'.$request->user()->getAuthIdentifier()));
         RateLimiter::for('availability-read', static fn (Request $request) => Limit::perMinute(60)->by('availability-read:'.$request->user()->getAuthIdentifier()));
     }
 }

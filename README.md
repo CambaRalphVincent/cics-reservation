@@ -97,6 +97,68 @@ edits reported. SQLite passed 689 tests with 5,847 assertions in 47.45 s and
 skipped 56 MySQL-specific cases. MySQL passed all 745 with 6,873 assertions
 in 386.14 s. Both profiles exited 0. [Full logs and requester screenshots](../DOCUMENTS.md#us-12-notification-and-regression-results)
 
+### Equipment release at pickup (US-14)
+
+A verified custodian opens **Dashboard → Release assigned equipment** and
+selects the approved occurrence. For the browser walkthrough, the custodian
+needs current `reservation.view-assigned` and `equipment.release-assigned`
+permissions and active assignments for both on Demo Laptops. The borrower
+cannot release their own equipment. The November 20 reviewer setup granted
+view and decision access. Check the custodian's release assignment separately.
+
+For local request 6 (reference beginning `65a8a6e4`), confirm the borrower,
+three approved laptops and due time of **November 27 at 11:15 Manila**. The
+handover window opens at **10:15** and closes at **10:45**. When handing over
+all three, tick the confirmation and select **Record full handover**. During an active holiday or pool closure, the review page
+shows why pickup is unavailable and offers a link to check again. On the
+requester's detail page, **Equipment handover** shows the quantity, actual
+release time and due time. The decision history also identifies the custodian.
+
+The pool lock protects the stock recheck. One transaction creates the loan,
+audit event and retry receipt. The loan replaces this occurrence's unissued
+hold in the capacity calculation. Two of five laptops remain available
+during the booking. After 11:15 the three units stay on loan until received.
+A repeat confirmation cannot create another loan. Reasoned no-show recording,
+due reminders and physical return belong to later work.
+
+The physical-release tests use the existing SQLite and MySQL profiles. Run the
+profiles sequentially from the application root with the disposable setup in
+[TESTING.md](TESTING.md). Inspect the SQLite summary before starting MySQL.
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml --filter=EquipmentRelease --stop-on-failure; $LASTEXITCODE
+~~~
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.mysql.xml --filter=EquipmentRelease --stop-on-failure; $LASTEXITCODE
+~~~
+
+On November 20 the owner ran this filter on
+`feature/equipment-borrowing-release`, based on `279097c`. SQLite passed
+20 cases with 131 assertions in 2.58 s and skipped three cases that require
+independent InnoDB connections. MySQL passed all 23 with 153 assertions in
+24.47 s. Both exited 0. After the run, the pickup queue gained a label for
+closed windows. In-memory rendering showed the label at the 10:45 demo
+cutoff and, for a late pickup, at 17:00 Manila. It was absent one second
+before each cutoff.
+
+On November 23 the owner ran the focused release tests and both full regression
+profiles after the pickup page began checking for active holidays and pool
+closures. The two new closure scenarios passed on both profiles. During an
+active closure the form was hidden, a previously opened form received HTTP 409,
+and the loan count stayed at zero. At the end of the closure the form reopened.
+
+| Run | Profile | Passed | Skipped | Assertions | Duration |
+|---|---|---:|---:|---:|---:|
+| Focused release | SQLite | 21 | 3 | 152 | 31.46 s |
+| Focused release | MySQL | 24 | 0 | 174 | 25.33 s |
+| Full regression | SQLite | 710 | 59 | 5,999 | 59.67 s |
+| Full regression | MySQL | 769 | 0 | 7,047 | 445.07 s |
+
+The focused and full sequences each exited 0. Both full profiles selected
+769 cases. The supplied full SQLite transcript begins partway through the run
+and includes its summary. The local browser handover remains open.
+
 ### How the pool is counted
 
 Under US-04/06 and WD-01/02/03/07, the service subtracts unavailable on-hand
@@ -111,8 +173,8 @@ The equipment service reuses Laravel 13.33.0 transactions, validation and Blade,
 the room workflow’s current membership and eligibility checks, and the shared
 three-live-Pending-group limit. Submissions lock the requester and pool before
 rechecking the interval. Each successful transaction saves the group, occurrence,
-audit event, retry receipt and status notification together. Custody writers in
-the next batch must take the same pool lock, verify the approved occurrence and
+audit event, retry receipt and status notification together. Physical release takes the same pool lock and records the
+full approved quantity against the occurrence. Future return handling must
 update receipt balances and unavailable on-hand stock together.
 
 ### Owner-run checks and local setup
@@ -299,7 +361,7 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-The local walkthrough verified equipment approval and rejection on November 20. Equipment release and return, role/scope administration and deployment readiness remain open.
+The local walkthrough verified equipment approval and rejection on November 20. The physical release path passed its focused SQLite and MySQL tests. The local handover walkthrough remains open. Equipment return, role/scope administration and deployment readiness remain open.
 The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at

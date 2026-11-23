@@ -90,7 +90,133 @@ class EquipmentReservationService
         return $this->decideReservation($actor, $groupId, $input, 'equipment');
     }
 
-    private function checkApproval(object $group, object $occurrence, object $pool, object $term, CarbonImmutable $now): void
+    public function release(User $actor, string $occurrenceId, array $input): array
+    {
+        $this->validateId($occurrenceId);
+        $revision = ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'];
+        $rules = [
+            'confirm_release' => ['required', 'string', 'in:1'],
+            'expected_version' => $revision, 'expected_scope_revision' => $revision,
+            'expected_resource_version' => $revision, 'idempotency_key' => $this->keyRules(),
+        ];
+        $this->rejectUnknown($input, array_keys($rules));
+        $data = Validator::make($input, $rules)->validate();
+        $actorId = (string) $actor->getRawOriginal('id');
+        $hash = $this->hash(['occurrence_id' => $occurrenceId, ...$data]);
+
+        return DB::transaction(function () use ($actorId, $occurrenceId, $data, $hash): array {
+            [$custodian, $scope, $pool, $group, $occurrence] = $this->lockRelease($actorId, $occurrenceId);
+            if ($result = $this->replay($actorId, 'custody.release', $data, $hash)) {
+                return $result;
+            }
+            abort_unless($data['expected_version'] === (string) $group->version
+                && $data['expected_scope_revision'] === (string) $scope->revision
+                && $data['expected_resource_version'] === (string) $pool->version, 409, 'The release review changed. Review the handover again.');
+            abort_unless($group->decision_state === 'approved' && $occurrence->state === 'approved',
+                409, 'Only an approved equipment occurrence can be released.');
+            abort_if(DB::table('equipment_loans')->where('occurrence_id', $occurrenceId)->lockForUpdate()->first(['id']) !== null,
+                409, 'This equipment occurrence already has a release record.');
+
+            [$pickup, $due, $quantity] = $this->savedEquipmentHold($group, $occurrence);
+            $cutoff = EquipmentBookingPolicy::releaseCutoff($pickup, $due);
+            $exceptions = $this->exceptions((string) $group->term_id, (string) $pool->id);
+            $now = $this->releaseTime($pickup, $cutoff, $exceptions);
+            $times = ['starts_at' => RoomBookingPolicy::stamp($now), 'ends_at' => RoomBookingPolicy::stamp($due)];
+            $capacity = $this->capacity($pool, $times, $now, $occurrenceId);
+            abort_if($quantity > $capacity['available_qty'], 409, 'There are not enough units to release the full approved quantity.');
+
+            $releasedAt = RoomBookingPolicy::stamp($this->releaseTime($pickup, $cutoff, $exceptions));
+            $result = $this->recordRelease($custodian, $group, $occurrence, $quantity, $releasedAt);
+            $this->receipt($actorId, 'custody.release', $data, $hash, $result);
+            // A lock wait during the loan, audit or receipt write cannot push a release past closing.
+            $this->releaseTime($pickup, $cutoff, $exceptions);
+
+            return [...$result, 'replayed' => false];
+        }, 3);
+    }
+
+    private function lockRelease(string $actorId, string $occurrenceId): array
+    {
+        // Discover immutable parents only. Use current locking reads for all decision inputs.
+        $parents = DB::table('reservation_occurrences as o')->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
+            ->where('o.id', $occurrenceId)->first(['g.id', 'g.term_id', 'g.resource_id']);
+        abort_if($parents === null, 404);
+        DB::table('system_settings')->where('id', 1)->sharedLock()->firstOrFail(['id']);
+        DB::table('terms')->where('id', $parents->term_id)->sharedLock()->firstOrFail(['id']);
+        $custodian = User::query()->whereKey($actorId)->lockForUpdate()->first();
+        $pool = DB::table('resources')->where('id', $parents->resource_id)->lockForUpdate()->first();
+        abort_unless($custodian !== null && $pool?->kind === 'equipment', 404);
+        $scope = app(EquipmentDecisionAccess::class)->scope($custodian, (string) $pool->id, EquipmentDecisionAccess::RELEASE, true);
+        abort_if($scope === null, 404);
+        $group = DB::table('reservation_groups')->where('id', $parents->id)->lockForUpdate()->firstOrFail();
+        abort_unless((string) $group->resource_id === (string) $pool->id && (string) $group->term_id === (string) $parents->term_id, 404);
+        abort_if((string) $group->requester_id === $actorId, 403, 'Another assigned custodian must release this equipment.');
+        $occurrences = DB::table('reservation_occurrences')->where('group_id', $group->id)->orderBy('id')->limit(2)->lockForUpdate()->get();
+        abort_unless($occurrences->count() === 1, 409, 'Release requires a single-occurrence equipment request.');
+        $occurrence = $occurrences->first();
+        abort_unless((string) $occurrence->id === $occurrenceId, 404);
+
+        return [$custodian, $scope, $pool, $group, $occurrence];
+    }
+
+    public function pickupClosureMessage(string $termId, string $poolId, CarbonImmutable $at): ?string
+    {
+        return $this->closureMessageAt($at, $this->exceptions($termId, $poolId));
+    }
+
+    private function releaseTime(CarbonImmutable $pickup, CarbonImmutable $cutoff, array $exceptions): CarbonImmutable
+    {
+        $now = CarbonImmutable::now('UTC');
+        $local = $now->setTimezone('Asia/Manila');
+        abort_if($now < $pickup || $now >= $cutoff || ! $local->isWeekday()
+            || $local->format('H:i') < EquipmentBookingPolicy::rules()['handoff_open'], 409, 'The equipment pickup window is closed.');
+        $closure = $this->closureMessageAt($now, $exceptions);
+        if ($closure !== null) {
+            abort(409, $closure);
+        }
+
+        return $now;
+    }
+
+    private function closureMessageAt(CarbonImmutable $at, array $exceptions): ?string
+    {
+        foreach ($exceptions as $exception) {
+            if (in_array($exception->kind, ['holiday', 'closure'], true)
+                && $at >= RoomBookingPolicy::utc($exception->starts_at) && $at < RoomBookingPolicy::utc($exception->ends_at)) {
+                return $exception->kind === 'holiday'
+                    ? 'Equipment pickup is unavailable during this holiday.'
+                    : 'Equipment pickup is unavailable during this closure.';
+            }
+        }
+
+        return null;
+    }
+
+    private function recordRelease(User $custodian, object $group, object $occurrence, int $quantity, string $releasedAt): array
+    {
+        $actorId = (string) $custodian->getRawOriginal('id');
+        DB::table('equipment_loans')->insert([
+            'occurrence_id' => $occurrence->id, 'released_by' => $actorId, 'released_qty' => $quantity,
+            'released_at' => $releasedAt, 'due_at' => $occurrence->ends_at,
+        ]);
+        $loan = DB::table('equipment_loans')->where('occurrence_id', $occurrence->id)->sharedLock()->firstOrFail(['id']);
+        $result = [
+            'group_id' => (string) $group->id, 'occurrence_id' => (string) $occurrence->id, 'loan_id' => (string) $loan->id,
+            'released_qty' => $quantity, 'released_at' => $releasedAt, 'due_at' => $occurrence->ends_at,
+        ];
+        DB::table('audit_events')->insert([
+            'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
+            'event_type' => 'equipment.released',
+            'before' => json_encode(['occurrence_id' => (string) $occurrence->id, 'loan_id' => null], JSON_THROW_ON_ERROR),
+            'after' => json_encode([...$result, 'resource_id' => (string) $group->resource_id,
+                'released_by' => $actorId, 'actor_name' => $custodian->name], JSON_THROW_ON_ERROR),
+            'reason' => null, 'recorded_at' => $releasedAt,
+        ]);
+
+        return $result;
+    }
+
+    private function savedEquipmentHold(object $group, object $occurrence): array
     {
         $pickup = RoomBookingPolicy::utc($occurrence->starts_at);
         $due = RoomBookingPolicy::utc($occurrence->ends_at);
@@ -109,6 +235,12 @@ class EquipmentReservationService
         ksort($rules);
         abort_unless($savedRules === $rules, 409, 'The saved borrowing policy requires review.');
 
+        return [$pickup, $due, $quantity];
+    }
+
+    private function checkApproval(object $group, object $occurrence, object $pool, object $term, CarbonImmutable $now): void
+    {
+        [$pickup, $due, $quantity] = $this->savedEquipmentHold($group, $occurrence);
         $exceptions = $this->exceptions((string) $term->id, (string) $pool->id);
         $errors = app(EquipmentBookingPolicy::class)->intervalErrors($pickup, $due, $term, $exceptions);
         if ($errors !== []) {

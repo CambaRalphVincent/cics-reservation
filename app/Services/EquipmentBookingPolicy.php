@@ -20,6 +20,13 @@ class EquipmentBookingPolicy
         ];
     }
 
+    public static function releaseCutoff(CarbonImmutable $pickup, CarbonImmutable $due): CarbonImmutable
+    {
+        $closing = $pickup->setTimezone('Asia/Manila')->setTimeFromTimeString(self::rules()['handoff_close']);
+
+        return min($pickup->addMinutes(30), $due, $closing);
+    }
+
     public function evaluate(array $input, object $term, array $exceptions, CarbonImmutable $now, bool $forSubmission = true): array
     {
         $calendar = app(RoomBookingPolicy::class);

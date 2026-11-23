@@ -27,6 +27,11 @@ class CurrentAdministrativeAccess
         return $this->hasCurrentPermission($actor, $ability, $lock);
     }
 
+    public function hasEquipmentReleasePermission(User $actor, bool $lock = false): bool
+    {
+        return $this->hasCurrentPermission($actor, EquipmentDecisionAccess::RELEASE, $lock);
+    }
+
     private function hasCurrentPermission(User $actor, string $ability, bool $lock): bool
     {
         // Mutations supply the already locked actor. Screens also reload identity.

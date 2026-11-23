@@ -7,6 +7,18 @@
             @if ($isEquipment)<div><dt class="font-medium">{{ __('Requested quantity') }}</dt><dd>{{ $reservation->requested_qty }}</dd></div>@endif
             <div><dt class="font-medium">{{ __('Purpose') }}</dt><dd class="whitespace-pre-wrap break-words">{{ $reservation->purpose }}</dd></div></dl>
         <ul class="space-y-2">@foreach ($occurrences as $occurrence)<li>{{ \Carbon\CarbonImmutable::parse($occurrence->starts_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }} – {{ \Carbon\CarbonImmutable::parse($occurrence->ends_at, 'UTC')->setTimezone('Asia/Manila')->format($isEquipment ? 'd M Y H:i' : 'H:i') }} {{ __('Manila') }} · {{ ucfirst($occurrence->state === 'pending' && $state === 'expired' ? 'expired' : $occurrence->state) }}</li>@endforeach</ul>
+        @if ($isEquipment && $occurrences->whereNotNull('loan_id')->isNotEmpty())
+            <section class="border-t pt-5" aria-labelledby="equipment-handover">
+                <h3 id="equipment-handover" class="font-semibold">{{ __('Equipment handover') }}</h3>
+                @foreach ($occurrences->whereNotNull('loan_id') as $released)
+                    <dl class="mt-3 space-y-2 text-sm">
+                        <div><dt class="font-medium">{{ __('Released quantity') }}</dt><dd>{{ $released->released_qty }}</dd></div>
+                        <div><dt class="font-medium">{{ __('Released at (Manila)') }}</dt><dd>{{ \Carbon\CarbonImmutable::parse($released->released_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}</dd></div>
+                        <div><dt class="font-medium">{{ __('Due at (Manila)') }}</dt><dd>{{ \Carbon\CarbonImmutable::parse($released->loan_due_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }}</dd></div>
+                    </dl>
+                @endforeach
+            </section>
+        @endif
         <p class="text-sm text-gray-600">{{ $isEquipment ? __('Your letter shows the equipment, quantity and due time saved at submission.') : __('A Pending request is not approval. Your letter preserves the submitted details. A later room or affiliation rename does not rewrite it.') }}</p>
         <div class="flex flex-wrap gap-4"><a class="underline text-indigo-700" href="{{ route('reservations.letter', ['reservation' => $reservation->id]) }}">{{ __('View printable letter') }}</a>@if ($canCancel)<a class="underline text-indigo-700" href="{{ route('reservations.cancel-preview', ['reservation' => $reservation->id]) }}">{{ __('Review cancellation') }}</a>@endif</div>
         @include('reservations.history')

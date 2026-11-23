@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 class EquipmentDecisionAccess
 {
+    public const RELEASE = 'equipment.release-assigned';
+
     public function __construct(private CurrentAdministrativeAccess $permissions) {}
 
     // A null query means there is no current private-detail permission.
@@ -25,9 +27,23 @@ class EquipmentDecisionAccess
         return $this->viewablePools($actor)?->exists() ?? false;
     }
 
+    public function releasablePools(User $actor): ?Builder
+    {
+        $viewable = $this->viewablePools($actor);
+        if ($viewable === null || ! $this->permissions->hasEquipmentReleasePermission($actor)) {
+            return null;
+        }
+
+        return $this->scopes($actor, self::RELEASE)->whereIn('staff_scopes.resource_id', $viewable)
+            ->select('staff_scopes.resource_id');
+    }
+
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object
     {
-        if (! $this->permissions->hasRoomStaffPermission($actor, $ability, $lock)) {
+        $permitted = $ability === self::RELEASE
+            ? $this->permissions->hasEquipmentReleasePermission($actor, $lock)
+            : $this->permissions->hasRoomStaffPermission($actor, $ability, $lock);
+        if (! $permitted) {
             return null;
         }
 

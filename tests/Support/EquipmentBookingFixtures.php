@@ -2,13 +2,14 @@
 
 namespace Tests\Support;
 
+use App\Models\User;
 use App\Services\EquipmentReservationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class EquipmentBookingFixtures
 {
-    public static function make(): array
+    public static function make(array $windowOverrides = []): array
     {
         $room = RoomBookingFixtures::make();
         $pool = (string) DB::table('resources')->insertGetId([
@@ -16,7 +17,7 @@ class EquipmentBookingFixtures
         ]);
         $window = [
             'resource_id' => $pool, 'pickup_date' => '2026-11-27', 'pickup_time' => '10:15',
-            'due_date' => '2026-11-27', 'due_time' => '11:15',
+            'due_date' => '2026-11-27', 'due_time' => '11:15', ...$windowOverrides,
         ];
         $input = [
             ...$window, 'user_affiliation_id' => $room['membership'], 'requested_qty' => '3',
@@ -26,13 +27,30 @@ class EquipmentBookingFixtures
         return [...$room, 'pool' => $pool, 'window' => $window, 'equipment_input' => $input];
     }
 
-    public static function pendingDecision(): array
+    public static function pendingDecision(array $windowOverrides = []): array
     {
-        $fixture = self::make();
+        $fixture = self::make($windowOverrides);
         $saved = app(EquipmentReservationService::class)->submit($fixture['requester'], self::command($fixture));
         RoomDecisionFixtures::assign($fixture['reviewer'], $fixture['pool']);
 
         return [...$fixture, 'group' => $saved['group_id'], 'reference' => $saved['public_reference']];
+    }
+
+    public static function approvedForRelease(array $windowOverrides = []): array
+    {
+        $fixture = self::pendingDecision($windowOverrides);
+        app(EquipmentReservationService::class)->decide($fixture['reviewer'], $fixture['group'], self::decision());
+        $custodian = User::factory()->create();
+        RoomDecisionFixtures::assign($custodian, $fixture['pool'], ['reservation.view-assigned', 'equipment.release-assigned']);
+        $occurrence = DB::table('reservation_occurrences')->where('group_id', $fixture['group'])->sole();
+
+        return [...$fixture, 'custodian' => $custodian, 'occurrence' => (string) $occurrence->id];
+    }
+
+    public static function releaseCommand(): array
+    {
+        return ['confirm_release' => '1', 'expected_version' => '1', 'expected_scope_revision' => '0',
+            'expected_resource_version' => '0', 'idempotency_key' => (string) Str::uuid()];
     }
 
     public static function decision(string $action = 'approve', array $overrides = []): array

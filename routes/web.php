@@ -3,6 +3,7 @@
 use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\EquipmentDecisionController;
+use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
@@ -120,6 +121,14 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-decisions')->na
         ->middleware('throttle:room-decision-read')->name('show');
     Route::post('/{reservation}', [EquipmentDecisionController::class, 'update'])->where('reservation', '[1-9][0-9]{0,19}')
         ->middleware('throttle:room-decision-write')->name('update');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->name('staff.equipment-releases.')->group(function () {
+    Route::get('/', [EquipmentReleaseController::class, 'index'])->middleware('throttle:equipment-release-read')->name('index');
+    Route::get('/{occurrence}', [EquipmentReleaseController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-release-read')->name('show');
+    Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-release-write')->name('store');
 });
 
 require __DIR__.'/auth.php';
