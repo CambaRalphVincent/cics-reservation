@@ -11,9 +11,10 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 The owner started `feature/equipment-borrowing-no-show` from the clean
 handover checkpoint `2f850fd`. Review the exact cutoff, the custodian’s
 independent pool assignment, and the shared locks that make release and
-no-show mutually exclusive. The additive migration stores each explicit
-observation. The historical hold ends at the recorded time. The physical
-return workflow is US-15. [US-14 AC3 walkthrough and checks](README.md#uncollected-equipment-pickups-us-14-ac3)
+no-show mutually exclusive. Recording a no-show releases any remaining hold
+at that instant. The owner committed AC3 at `f413b5f` and verified the staff
+and borrower views on local MySQL on November 26. US-15 covers full and
+partial returns. [US-14 AC3 walkthrough and checks](README.md#uncollected-equipment-pickups-us-14-ac3)
 
 ## Equipment release checkpoint
 
@@ -27,7 +28,7 @@ the approved decision and can see the actual handover. See the
 
 The owner committed physical release locally at `d6e81c0`. On November 23 the
 custodian and borrower verified the three-unit release in an isolated SQLite
-browser rehearsal. The next US-14 criterion is an explicit, reasoned no-show
+browser rehearsal. The remaining US-14 criterion at that checkpoint was an explicit, reasoned no-show
 for an approved occurrence that remained uncollected at the cutoff. US-15
 covers full and partial returns. [SDLC checkpoint and evidence](../DOCUMENTS.md#us-14-equipment-handover-rehearsal-on-23-november-2026)
 

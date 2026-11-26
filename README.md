@@ -221,9 +221,26 @@ The owner then ran both full regression profiles for US-14 AC3.
 | MySQL | 786 | 0 | 7,247 | 462.63 s | 0 |
 
 Both profiles selected 786 cases. The supplied SQLite transcript starts
-partway through the run and includes its summary and exit code. The local
-demo migration and staff/borrower browser walkthrough for uncollected pickups
-remain pending.
+partway through the run and includes its summary and exit code.
+
+On November 26, the owner applied the no-show migration to the local MySQL
+demo database in batch 5. The browser rehearsal used request 7 for one Demo
+Laptop, reference `53ebbd5b-0bac-4e5e-9984-552c75b7ddb2`. Its simulated
+submission and approval preceded the November 25 pickup window, 10:00–10:30
+Manila, with return due at 11:00.
+
+Demo Administrator opened the request from **Review closed pickup windows**
+and recorded it as **Uncollected** on November 26 at 16:53:52 Manila, with
+the reason “Rehearsal: the borrower did not collect the laptop before the
+pickup window closed.” Demo Requester saw the **Approved** decision, the same
+outcome, time and reason, and an `equipment.no-show` history entry naming
+Demo Administrator. The submission and approval notifications showed **Pending**.
+
+Request 7 appeared in the staff queue before recording. When Demo Administrator
+reopened **Review closed pickup windows** after recording the no-show, the page
+displayed "No closed pickup windows await review." The
+[feature test](tests/Feature/Reservations/EquipmentNoShowTest.php) also checks
+that the recorded reference disappears from the queue.
 
 ### How the pool is counted
 
