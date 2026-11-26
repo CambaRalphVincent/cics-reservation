@@ -9,6 +9,8 @@ class EquipmentBookingPolicy
 {
     public const CODE = 'equipment-WD01-02-04-07-v1';
 
+    public const PICKUP_GRACE_MINUTES = 30;
+
     public static function rules(): array
     {
         return [
@@ -24,7 +26,7 @@ class EquipmentBookingPolicy
     {
         $closing = $pickup->setTimezone('Asia/Manila')->setTimeFromTimeString(self::rules()['handoff_close']);
 
-        return min($pickup->addMinutes(30), $due, $closing);
+        return min($pickup->addMinutes(self::PICKUP_GRACE_MINUTES), $due, $closing);
     }
 
     public function evaluate(array $input, object $term, array $exceptions, CarbonImmutable $now, bool $forSubmission = true): array

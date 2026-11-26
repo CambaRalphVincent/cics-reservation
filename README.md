@@ -118,8 +118,8 @@ The pool lock protects the stock recheck. One transaction creates the loan,
 audit event and retry receipt. The loan replaces this occurrence's unissued
 hold in the capacity calculation. Two of five laptops remain available
 during the booking. After 11:15 the three units stay on loan until received.
-A repeat confirmation cannot create another loan. Reasoned no-show recording,
-due reminders and physical return belong to later work.
+A repeat confirmation cannot create another loan. The uncollected pickup workflow
+is described below. Due reminders and physical return belong to later work.
 
 The physical-release tests use the existing SQLite and MySQL profiles. Run the
 profiles sequentially from the application root with the disposable setup in
@@ -165,6 +165,65 @@ window. Rehearsal Borrower saw the Approved decision, three units released at
 14:47:45 Manila, due at 15:43, and the custodian’s `equipment.released` history
 entry. The local MySQL walkthrough for request 6 remains scheduled for its
 November 27 pickup window. [US-14 rehearsal and regression evidence](../DOCUMENTS.md#us-14-equipment-handover-rehearsal-on-23-november-2026)
+
+### Uncollected equipment pickups (US-14 AC3)
+
+A verified custodian opens **Dashboard → Review closed pickup windows** and
+selects an approved pickup. Opening the private queue requires both
+`reservation.view-assigned` and `equipment.no-show-assigned`, each with an
+active assignment for that equipment pool. The borrower cannot record their
+own missed pickup. Release and no-show use distinct grants.
+
+The pickup window closes at the earliest of pickup plus 30 minutes, the
+scheduled return, or 17:00 Manila on the pickup date. An unresolved pickup
+stays in the review queue after its due date. For a 10:15 pickup due at
+11:15, the custodian can record non-collection starting at **10:45**.
+Enter the reason and select **Record as uncollected**. Use a separate
+approved rehearsal request if the original is reserved for the live handover.
+
+The borrower sees **Uncollected**, its recorded time and the reason in
+**My reservations**. History identifies the acting custodian. The Approved
+decision and original schedule remain visible. Once recorded, the unused
+quantity becomes available for the rest of its reserved interval. Time
+passing alone creates no observation. A retry with the same command returns
+the recorded result. Handover and no-show take the same pool and occurrence
+locks so only one can succeed.
+
+The additive migration `2026_11_23_000000_create_equipment_no_shows_table`
+stores one record per occurrence with the custodian, time and reason. Apply
+it to a verified local demo target before serving the updated equipment pages.
+Rolling the migration back drops recorded no-shows. Preserve a backup if the
+records are needed. The owner-run focused checks use the isolated profiles
+from [TESTING.md](TESTING.md), sequentially. The MySQL profile rebuilds the
+disposable `cics_reservation_testing` database.
+
+~~~powershell
+php vendor/bin/pest --configuration=phpunit.xml --filter='EquipmentNoShow|EquipmentRelease|EquipmentReservationStorage' --stop-on-error --stop-on-failure; if ($LASTEXITCODE -eq 0) { php vendor/bin/pest --configuration=phpunit.mysql.xml --filter='EquipmentNoShow|EquipmentRelease|EquipmentReservationStorage' --stop-on-error --stop-on-failure }; $LASTEXITCODE
+~~~
+
+On November 26 the owner reported 44 failed focused MySQL tests with zero
+assertions (exit 2). MySQL rejected the whitespace constraint while creating
+`equipment_no_shows` with error 1271. The revised migration compares numeric
+character codes. The focused SQLite rerun passed 38 tests with 358 assertions
+and skipped six InnoDB cases (4.45 s). MySQL created the table and rejected
+an invalid occurrence reference with error 1216. The test helper did not
+recognize that foreign-key error, so the run stopped with one failure and
+43 pending tests (2 assertions, 4.16 s, exit 1). The helper now accepts both
+MySQL foreign-key error variants already covered by the custody storage tests.
+The owner reran the focused MySQL profile. All 44 tests passed with 401
+assertions in 51.88 s (exit 0), including all six InnoDB cases skipped on
+SQLite. The competing handover and no-show tests passed in both orders.
+The owner then ran both full regression profiles for US-14 AC3.
+
+| Full profile | Passed | Skipped | Assertions | Duration | Exit |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 724 | 62 | 6,178 | 59.84 s | 0 |
+| MySQL | 786 | 0 | 7,247 | 462.63 s | 0 |
+
+Both profiles selected 786 cases. The supplied SQLite transcript starts
+partway through the run and includes its summary and exit code. The local
+demo migration and staff/borrower browser walkthrough for uncollected pickups
+remain pending.
 
 ### How the pool is counted
 

@@ -161,6 +161,8 @@ class RoomReservationService
             if ($resource->kind === 'equipment') {
                 abort_if(DB::table('equipment_loans')->where('occurrence_id', $occurrence->id)->lockForUpdate()->first(['id']) !== null,
                     409, 'Equipment already released cannot be cancelled.');
+                abort_if(DB::table('equipment_no_shows')->where('occurrence_id', $occurrence->id)->lockForUpdate()->first(['occurrence_id']) !== null,
+                    409, 'An equipment pickup recorded as uncollected cannot be cancelled.');
             }
             $now = CarbonImmutable::now('UTC');
             abort_unless(in_array($occurrence->state, ['pending', 'approved'], true)

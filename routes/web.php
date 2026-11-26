@@ -131,4 +131,12 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->nam
         ->middleware('throttle:equipment-release-write')->name('store');
 });
 
+Route::middleware(['auth', 'verified'])->prefix('staff/equipment-no-shows')->name('staff.equipment-no-shows.')->group(function () {
+    Route::get('/', [EquipmentReleaseController::class, 'index'])->middleware('throttle:equipment-release-read')->name('index');
+    Route::get('/{occurrence}', [EquipmentReleaseController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-release-read')->name('show');
+    Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-release-write')->name('store');
+});
+
 require __DIR__.'/auth.php';

@@ -6,7 +6,16 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment release batch
+## Current equipment no-show batch
+
+The owner started `feature/equipment-borrowing-no-show` from the clean
+handover checkpoint `2f850fd`. Review the exact cutoff, the custodian’s
+independent pool assignment, and the shared locks that make release and
+no-show mutually exclusive. The additive migration stores each explicit
+observation. The historical hold ends at the recorded time. The physical
+return workflow is US-15. [US-14 AC3 walkthrough and checks](README.md#uncollected-equipment-pickups-us-14-ac3)
+
+## Equipment release checkpoint
 
 The owner created `feature/equipment-borrowing-release` at the clean US-12
 documentation commit `279097c`. This batch adds physical release for a single

@@ -7,6 +7,15 @@
             @if ($isEquipment)<div><dt class="font-medium">{{ __('Requested quantity') }}</dt><dd>{{ $reservation->requested_qty }}</dd></div>@endif
             <div><dt class="font-medium">{{ __('Purpose') }}</dt><dd class="whitespace-pre-wrap break-words">{{ $reservation->purpose }}</dd></div></dl>
         <ul class="space-y-2">@foreach ($occurrences as $occurrence)<li>{{ \Carbon\CarbonImmutable::parse($occurrence->starts_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }} – {{ \Carbon\CarbonImmutable::parse($occurrence->ends_at, 'UTC')->setTimezone('Asia/Manila')->format($isEquipment ? 'd M Y H:i' : 'H:i') }} {{ __('Manila') }} · {{ ucfirst($occurrence->state === 'pending' && $state === 'expired' ? 'expired' : $occurrence->state) }}</li>@endforeach</ul>
+        @if ($isEquipment && $occurrences->whereNotNull('no_show_at')->isNotEmpty())
+            <section class="border-t pt-5" aria-labelledby="equipment-pickup-outcome">
+                <h3 id="equipment-pickup-outcome" class="font-semibold">{{ __('Pickup outcome') }}</h3>
+                @foreach ($occurrences->whereNotNull('no_show_at') as $missed)
+                    <p class="mt-3">{{ __('Uncollected') }} · {{ \App\Services\RoomBookingPolicy::utc($missed->no_show_at)->setTimezone('Asia/Manila')->format('d M Y H:i:s') }} Manila</p>
+                    <p class="whitespace-pre-wrap break-words">{{ $missed->no_show_reason }}</p>
+                @endforeach
+            </section>
+        @endif
         @if ($isEquipment && $occurrences->whereNotNull('loan_id')->isNotEmpty())
             <section class="border-t pt-5" aria-labelledby="equipment-handover">
                 <h3 id="equipment-handover" class="font-semibold">{{ __('Equipment handover') }}</h3>

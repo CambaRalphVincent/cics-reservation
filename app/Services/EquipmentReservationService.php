@@ -92,10 +92,31 @@ class EquipmentReservationService
 
     public function release(User $actor, string $occurrenceId, array $input): array
     {
+        return $this->pickupCommand($actor, $occurrenceId, $input, EquipmentDecisionAccess::RELEASE);
+    }
+
+    public function noShow(User $actor, string $occurrenceId, array $input): array
+    {
+        if (is_string($input['reason'] ?? null)) {
+            if (str_contains($input['reason'], "\0")) {
+                throw ValidationException::withMessages(['reason' => 'Enter a reason without null characters.']);
+            }
+            $input['reason'] = Str::trim($input['reason']);
+        }
+
+        return $this->pickupCommand($actor, $occurrenceId, $input, EquipmentDecisionAccess::NO_SHOW);
+    }
+
+    private function pickupCommand(User $actor, string $occurrenceId, array $input, string $ability): array
+    {
         $this->validateId($occurrenceId);
+        $noShow = $ability === EquipmentDecisionAccess::NO_SHOW;
+        $operation = $noShow ? 'custody.no-show' : 'custody.release';
         $revision = ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'];
-        $rules = [
-            'confirm_release' => ['required', 'string', 'in:1'],
+        $rules = $noShow
+            ? ['reason' => ['bail', 'required', 'string', 'encoding:UTF-8', 'max:1000']]
+            : ['confirm_release' => ['required', 'string', 'in:1']];
+        $rules += [
             'expected_version' => $revision, 'expected_scope_revision' => $revision,
             'expected_resource_version' => $revision, 'idempotency_key' => $this->keyRules(),
         ];
@@ -104,21 +125,33 @@ class EquipmentReservationService
         $actorId = (string) $actor->getRawOriginal('id');
         $hash = $this->hash(['occurrence_id' => $occurrenceId, ...$data]);
 
-        return DB::transaction(function () use ($actorId, $occurrenceId, $data, $hash): array {
-            [$custodian, $scope, $pool, $group, $occurrence] = $this->lockRelease($actorId, $occurrenceId);
-            if ($result = $this->replay($actorId, 'custody.release', $data, $hash)) {
+        return DB::transaction(function () use ($actorId, $occurrenceId, $data, $hash, $ability, $operation, $noShow): array {
+            [$custodian, $scope, $pool, $group, $occurrence] = $this->lockPickup($actorId, $occurrenceId, $ability);
+            if ($result = $this->replay($actorId, $operation, $data, $hash)) {
                 return $result;
             }
             abort_unless($data['expected_version'] === (string) $group->version
                 && $data['expected_scope_revision'] === (string) $scope->revision
-                && $data['expected_resource_version'] === (string) $pool->version, 409, 'The release review changed. Review the handover again.');
+                && $data['expected_resource_version'] === (string) $pool->version, 409,
+                $noShow ? 'The pickup review changed. Review the occurrence again.' : 'The release review changed. Review the handover again.');
             abort_unless($group->decision_state === 'approved' && $occurrence->state === 'approved',
-                409, 'Only an approved equipment occurrence can be released.');
+                409, $noShow ? 'Only an approved equipment occurrence can be recorded as uncollected.' : 'Only an approved equipment occurrence can be released.');
             abort_if(DB::table('equipment_loans')->where('occurrence_id', $occurrenceId)->lockForUpdate()->first(['id']) !== null,
                 409, 'This equipment occurrence already has a release record.');
+            abort_if(DB::table('equipment_no_shows')->where('occurrence_id', $occurrenceId)->lockForUpdate()->first(['occurrence_id']) !== null,
+                409, 'This equipment pickup was already recorded as uncollected.');
 
             [$pickup, $due, $quantity] = $this->savedEquipmentHold($group, $occurrence);
             $cutoff = EquipmentBookingPolicy::releaseCutoff($pickup, $due);
+            if ($noShow) {
+                $now = CarbonImmutable::now('UTC');
+                abort_if($now < $cutoff, 409, 'An uncollected pickup can be recorded at or after the pickup cutoff.');
+                $result = $this->recordNoShow($custodian, $group, $occurrenceId, $data['reason'], RoomBookingPolicy::stamp($now));
+                $this->receipt($actorId, $operation, $data, $hash, $result);
+
+                return [...$result, 'replayed' => false];
+            }
+
             $exceptions = $this->exceptions((string) $group->term_id, (string) $pool->id);
             $now = $this->releaseTime($pickup, $cutoff, $exceptions);
             $times = ['starts_at' => RoomBookingPolicy::stamp($now), 'ends_at' => RoomBookingPolicy::stamp($due)];
@@ -127,7 +160,7 @@ class EquipmentReservationService
 
             $releasedAt = RoomBookingPolicy::stamp($this->releaseTime($pickup, $cutoff, $exceptions));
             $result = $this->recordRelease($custodian, $group, $occurrence, $quantity, $releasedAt);
-            $this->receipt($actorId, 'custody.release', $data, $hash, $result);
+            $this->receipt($actorId, $operation, $data, $hash, $result);
             // A lock wait during the loan, audit or receipt write cannot push a release past closing.
             $this->releaseTime($pickup, $cutoff, $exceptions);
 
@@ -135,7 +168,7 @@ class EquipmentReservationService
         }, 3);
     }
 
-    private function lockRelease(string $actorId, string $occurrenceId): array
+    private function lockPickup(string $actorId, string $occurrenceId, string $ability): array
     {
         // Discover immutable parents only. Use current locking reads for all decision inputs.
         $parents = DB::table('reservation_occurrences as o')->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
@@ -146,13 +179,16 @@ class EquipmentReservationService
         $custodian = User::query()->whereKey($actorId)->lockForUpdate()->first();
         $pool = DB::table('resources')->where('id', $parents->resource_id)->lockForUpdate()->first();
         abort_unless($custodian !== null && $pool?->kind === 'equipment', 404);
-        $scope = app(EquipmentDecisionAccess::class)->scope($custodian, (string) $pool->id, EquipmentDecisionAccess::RELEASE, true);
+        $scope = app(EquipmentDecisionAccess::class)->scope($custodian, (string) $pool->id, $ability, true);
         abort_if($scope === null, 404);
         $group = DB::table('reservation_groups')->where('id', $parents->id)->lockForUpdate()->firstOrFail();
         abort_unless((string) $group->resource_id === (string) $pool->id && (string) $group->term_id === (string) $parents->term_id, 404);
-        abort_if((string) $group->requester_id === $actorId, 403, 'Another assigned custodian must release this equipment.');
+        $noShow = $ability === EquipmentDecisionAccess::NO_SHOW;
+        abort_if((string) $group->requester_id === $actorId, 403,
+            $noShow ? 'Another assigned custodian must record this uncollected pickup.' : 'Another assigned custodian must release this equipment.');
         $occurrences = DB::table('reservation_occurrences')->where('group_id', $group->id)->orderBy('id')->limit(2)->lockForUpdate()->get();
-        abort_unless($occurrences->count() === 1, 409, 'Release requires a single-occurrence equipment request.');
+        abort_unless($occurrences->count() === 1, 409,
+            $noShow ? 'A no-show requires a single-occurrence equipment request.' : 'Release requires a single-occurrence equipment request.');
         $occurrence = $occurrences->first();
         abort_unless((string) $occurrence->id === $occurrenceId, 404);
 
@@ -211,6 +247,26 @@ class EquipmentReservationService
             'after' => json_encode([...$result, 'resource_id' => (string) $group->resource_id,
                 'released_by' => $actorId, 'actor_name' => $custodian->name], JSON_THROW_ON_ERROR),
             'reason' => null, 'recorded_at' => $releasedAt,
+        ]);
+
+        return $result;
+    }
+
+    private function recordNoShow(User $custodian, object $group, string $occurrenceId, string $reason, string $recordedAt): array
+    {
+        $actorId = (string) $custodian->getRawOriginal('id');
+        DB::table('equipment_no_shows')->insert([
+            'occurrence_id' => $occurrenceId, 'recorded_by' => $actorId,
+            'recorded_at' => $recordedAt, 'reason' => $reason,
+        ]);
+        $result = ['group_id' => (string) $group->id, 'occurrence_id' => $occurrenceId, 'recorded_at' => $recordedAt];
+        DB::table('audit_events')->insert([
+            'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
+            'event_type' => 'equipment.no-show',
+            'before' => json_encode(['occurrence_id' => $occurrenceId, 'uncollected' => false], JSON_THROW_ON_ERROR),
+            'after' => json_encode([...$result, 'uncollected' => true, 'resource_id' => (string) $group->resource_id,
+                'recorded_by' => $actorId, 'actor_name' => $custodian->name], JSON_THROW_ON_ERROR),
+            'reason' => $reason, 'recorded_at' => $recordedAt,
         ]);
 
         return $result;

@@ -10,6 +10,8 @@ class EquipmentDecisionAccess
 {
     public const RELEASE = 'equipment.release-assigned';
 
+    public const NO_SHOW = 'equipment.no-show-assigned';
+
     public function __construct(private CurrentAdministrativeAccess $permissions) {}
 
     // A null query means there is no current private-detail permission.
@@ -29,20 +31,31 @@ class EquipmentDecisionAccess
 
     public function releasablePools(User $actor): ?Builder
     {
+        return $this->custodyPools($actor, self::RELEASE);
+    }
+
+    public function noShowPools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::NO_SHOW);
+    }
+
+    private function custodyPools(User $actor, string $ability): ?Builder
+    {
         $viewable = $this->viewablePools($actor);
-        if ($viewable === null || ! $this->permissions->hasEquipmentReleasePermission($actor)) {
+        if ($viewable === null || ! $this->permissions->hasEquipmentCustodyPermission($actor, $ability)) {
             return null;
         }
 
-        return $this->scopes($actor, self::RELEASE)->whereIn('staff_scopes.resource_id', $viewable)
+        return $this->scopes($actor, $ability)->whereIn('staff_scopes.resource_id', $viewable)
             ->select('staff_scopes.resource_id');
     }
 
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object
     {
-        $permitted = $ability === self::RELEASE
-            ? $this->permissions->hasEquipmentReleasePermission($actor, $lock)
-            : $this->permissions->hasRoomStaffPermission($actor, $ability, $lock);
+        $permitted = match ($ability) {
+            self::RELEASE, self::NO_SHOW => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
+            default => $this->permissions->hasRoomStaffPermission($actor, $ability, $lock),
+        };
         if (! $permitted) {
             return null;
         }

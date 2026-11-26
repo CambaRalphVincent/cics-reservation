@@ -20,18 +20,23 @@ class EquipmentPoolAvailability
         $holds = DB::table('reservation_groups as g')
             ->join('reservation_occurrences as o', 'o.group_id', '=', 'g.id')
             ->leftJoin('equipment_loans as l', 'l.occurrence_id', '=', 'o.id')
+            ->leftJoin('equipment_no_shows as n', 'n.occurrence_id', '=', 'o.id')
             ->where('g.resource_id', $pool->id)->whereNull('l.id')
             ->when($ownOccurrence !== null, fn ($query) => $query->where('o.id', '<>', $ownOccurrence))
             ->where('o.starts_at', '<', $end)->where('o.ends_at', '>', $start)
             ->where(fn ($q) => $q->where('o.state', 'approved')->orWhere(fn ($p) => $p
                 ->where('o.state', 'pending')->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))))
-            ->select(['o.id', 'o.starts_at', 'o.ends_at', 'g.requested_qty'])->sharedLock()
+            ->select(['o.id', 'o.starts_at', 'o.ends_at', 'g.requested_qty', 'n.recorded_at as uncollected_at'])->sharedLock()
             ->lazyById(self::CHUNK_SIZE, 'o.id', 'id');
 
         $deltas = [$start => 0, $end => 0];
         foreach ($holds as $hold) {
             $from = max($start, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->starts_at)));
             $until = min($end, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->ends_at)));
+            // A manual no-show releases the rest of this hold from the recorded instant.
+            if ($hold->uncollected_at !== null) {
+                $until = min($until, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->uncollected_at)));
+            }
             if ($from < $until) {
                 $deltas[$from] = ($deltas[$from] ?? 0) + (int) $hold->requested_qty;
                 $deltas[$until] = ($deltas[$until] ?? 0) - (int) $hold->requested_qty;

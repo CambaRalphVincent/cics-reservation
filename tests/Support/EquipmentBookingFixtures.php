@@ -38,10 +38,20 @@ class EquipmentBookingFixtures
 
     public static function approvedForRelease(array $windowOverrides = []): array
     {
+        return self::approvedForCustody('equipment.release-assigned', $windowOverrides);
+    }
+
+    public static function approvedForNoShow(array $windowOverrides = []): array
+    {
+        return self::approvedForCustody('equipment.no-show-assigned', $windowOverrides);
+    }
+
+    private static function approvedForCustody(string $ability, array $windowOverrides): array
+    {
         $fixture = self::pendingDecision($windowOverrides);
         app(EquipmentReservationService::class)->decide($fixture['reviewer'], $fixture['group'], self::decision());
         $custodian = User::factory()->create();
-        RoomDecisionFixtures::assign($custodian, $fixture['pool'], ['reservation.view-assigned', 'equipment.release-assigned']);
+        RoomDecisionFixtures::assign($custodian, $fixture['pool'], ['reservation.view-assigned', $ability]);
         $occurrence = DB::table('reservation_occurrences')->where('group_id', $fixture['group'])->sole();
 
         return [...$fixture, 'custodian' => $custodian, 'occurrence' => (string) $occurrence->id];
@@ -51,6 +61,12 @@ class EquipmentBookingFixtures
     {
         return ['confirm_release' => '1', 'expected_version' => '1', 'expected_scope_revision' => '0',
             'expected_resource_version' => '0', 'idempotency_key' => (string) Str::uuid()];
+    }
+
+    public static function noShowCommand(array $overrides = []): array
+    {
+        return ['reason' => 'Borrower did not collect the cameras.', 'expected_version' => '1', 'expected_scope_revision' => '0',
+            'expected_resource_version' => '0', 'idempotency_key' => (string) Str::uuid(), ...$overrides];
     }
 
     public static function decision(string $action = 'approve', array $overrides = []): array

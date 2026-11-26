@@ -29,7 +29,16 @@ class CurrentAdministrativeAccess
 
     public function hasEquipmentReleasePermission(User $actor, bool $lock = false): bool
     {
-        return $this->hasCurrentPermission($actor, EquipmentDecisionAccess::RELEASE, $lock);
+        return $this->hasEquipmentCustodyPermission($actor, EquipmentDecisionAccess::RELEASE, $lock);
+    }
+
+    public function hasEquipmentCustodyPermission(User $actor, string $ability, bool $lock = false): bool
+    {
+        if (! in_array($ability, [EquipmentDecisionAccess::RELEASE, EquipmentDecisionAccess::NO_SHOW], true)) {
+            return false;
+        }
+
+        return $this->hasCurrentPermission($actor, $ability, $lock);
     }
 
     private function hasCurrentPermission(User $actor, string $ability, bool $lock): bool

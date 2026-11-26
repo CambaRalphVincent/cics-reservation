@@ -73,7 +73,9 @@ class EquipmentReservationStorageTest extends TestCase
         $f = Equipment::make();
         [$group, $occurrence] = $this->approvedBooking($f);
         DB::table('equipment_loans')->insert($this->loan($f, $occurrence));
-        $this->artisan('migrate:rollback', ['--path' => [self::MIGRATION], '--step' => 1])->assertExitCode(0);
+        // Laravel selects the batch before filtering by path, even with later migrations installed.
+        $batch = DB::table('migrations')->where('migration', pathinfo(self::MIGRATION, PATHINFO_FILENAME))->soleValue('batch');
+        $this->artisan('migrate:rollback', ['--path' => [self::MIGRATION], '--batch' => $batch])->assertExitCode(0);
         $this->assertFalse(Schema::hasTable('equipment_loans'));
         $this->assertFalse(Schema::hasTable('custody_receipts'));
         $this->assertDatabaseHas('reservation_occurrences', ['id' => $occurrence, 'group_id' => $group]);

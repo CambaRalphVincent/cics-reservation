@@ -159,7 +159,9 @@ class RoomReservationController extends ReservationFormController
             ->where('o.group_id', $record->id)->orderBy('o.sequence');
         if ($isEquipment) {
             $occurrencesQuery->leftJoin('equipment_loans as loan', 'loan.occurrence_id', '=', 'o.id')
-                ->select(['o.*', 'loan.id as loan_id', 'loan.released_qty', 'loan.released_at', 'loan.due_at as loan_due_at']);
+                ->leftJoin('equipment_no_shows as missed', 'missed.occurrence_id', '=', 'o.id')
+                ->select(['o.*', 'loan.id as loan_id', 'loan.released_qty', 'loan.released_at', 'loan.due_at as loan_due_at',
+                    'missed.recorded_at as no_show_at', 'missed.reason as no_show_reason']);
         }
         $occurrences = $occurrencesQuery->get();
         $expired = CarbonImmutable::parse($record->fixed_expiry, 'UTC')->lte(now()->utc());
@@ -167,7 +169,7 @@ class RoomReservationController extends ReservationFormController
         $canCancel = $occurrences->count() === 1 && in_array($state, ['pending', 'approved'], true)
             && CarbonImmutable::parse($occurrences->first()->starts_at, 'UTC')->gt(now()->utc());
         if ($isEquipment && $canCancel) {
-            $canCancel = $occurrences->first()->loan_id === null;
+            $canCancel = $occurrences->first()->loan_id === null && $occurrences->first()->no_show_at === null;
         }
 
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),
