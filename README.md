@@ -262,7 +262,7 @@ unit remains outstanding and two become usable. Receive the final unit as
 damaged. Outstanding reaches zero, a damage issue opens and the damaged unit
 stays unavailable. The loan stays open for an explicit closure workflow.
 Missing observations, inspection, repair, corrections and closure are later
-work. Request 6 is reserved for the November 27 handover rehearsal.
+work.
 
 The return transaction reuses the existing loan, custody receipt, audit and
 command receipt tables. It rechecks the acting custodian's receive permission
@@ -304,6 +304,23 @@ units and restores only the two good units to usable stock.
 The November 26 full MySQL transcript begins partway through the run and includes
 its summary. The November 27 full SQLite transcript includes the command, test
 output, summary and exit code.
+
+**November 27 browser rehearsal on isolated SQLite**
+
+The custodian and borrower verified occurrence 1 of rehearsal request
+`64d867c9-ffca-4010-a6ab-98d937f91358`. The loan began with three Rehearsal
+Laptops released at 16:09 Manila and due at 17:00. The earlier local MySQL
+check found no loan for request 6, so the rehearsal used a fresh loan.
+
+| Receipt time (Manila) | Recorded by | Good | Damaged | Condition notes |
+|---|---|---:|---:|---|
+| 16:16:07 | Rehearsal Custodian | 2 | 0 | Two laptops powered on and passed inspection. |
+| 16:16:45 | Rehearsal Custodian | 0 | 1 | Screen cracked. |
+
+The borrower's two `equipment.returned` history entries account for the
+intermediate balance of one outstanding laptop. Both accounts showed the final
+balance of two good, one damaged and zero outstanding. The custodian's page
+reported that the loan was open. The borrower's reservation showed Approved.
 
 ### How the pool is counted
 
