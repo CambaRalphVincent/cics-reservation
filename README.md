@@ -119,7 +119,7 @@ audit event and retry receipt. The loan replaces this occurrence's unissued
 hold in the capacity calculation. Two of five laptops remain available
 during the booking. After 11:15 the three units stay on loan until received.
 A repeat confirmation cannot create another loan. The uncollected pickup workflow
-is described below. Due reminders and physical return belong to later work.
+is described below. For physical receipt, see [equipment returns](#physical-equipment-returns-us-15).
 
 The physical-release tests use the existing SQLite and MySQL profiles. Run the
 profiles sequentially from the application root with the disposable setup in
@@ -242,6 +242,69 @@ displayed "No closed pickup windows await review." The
 [feature test](tests/Feature/Reservations/EquipmentNoShowTest.php) also checks
 that the recorded reference disappears from the queue.
 
+### Physical equipment returns (US-15)
+
+On **Dashboard → Receive assigned equipment returns**, select a released
+occurrence by its reference and occurrence number. The queue shows loans
+with units still outstanding. A custodian needs both `reservation.view-assigned`
+and `equipment.receive-assigned`, with active assignments for the same pool,
+to open the return review. Another assigned custodian must receive a borrower's
+own loan.
+
+Enter the quantities received in good and damaged condition and add condition
+notes. Select **Preview return**, check the outstanding quantity after receipt,
+then tick the confirmation and select **Record equipment return**. Each receipt
+records the acting custodian and the time of confirmation. The borrower sees
+the receipt quantities, outstanding balance and history in **My reservations**.
+
+For a separate synthetic three-unit loan, receive two good units first. One
+unit remains outstanding and two become usable. Receive the final unit as
+damaged. Outstanding reaches zero, a damage issue opens and the damaged unit
+stays unavailable. The loan stays open for an explicit closure workflow.
+Missing observations, inspection, repair, corrections and closure are later
+work. Request 6 is reserved for the November 27 handover rehearsal.
+
+The return transaction reuses the existing loan, custody receipt, audit and
+command receipt tables. It rechecks the acting custodian's receive permission
+under lock, checks the reviewed loan, pool and assignment revisions, and
+serializes returns with other writers on the pool. The two additive migrations
+create `condition_issues` and `inventory_events`. Each damaged receipt links to
+one issue and one unavailable-stock increase. A good receipt restores usable
+stock through its effect on the outstanding balance. Retrying the same
+confirmation from a retained preview reuses the recorded result. The original approval and due time stay visible.
+
+Apply both migrations before using returns in a demo database. Each table has
+its own migration so MySQL can record progress after each successful CREATE.
+A rollback drops the issue and inventory evidence while older receipts and
+pool balances persist. Preserve a pre-migration backup and any subsequent
+loan activity before considering a database restore.
+
+Run the focused receipt, schema and pickup regression checks sequentially from
+the application root using the disposable profiles in [TESTING.md](TESTING.md).
+
+~~~powershell
+$cases = 'EquipmentReturn|EquipmentReservationStorage|EquipmentNoShow|EquipmentRelease'; php vendor/bin/pest --configuration=phpunit.xml --filter="$cases" --stop-on-error --stop-on-failure; if ($LASTEXITCODE -eq 0) { php vendor/bin/pest --configuration=phpunit.mysql.xml --filter="$cases" --stop-on-error --stop-on-failure }; $LASTEXITCODE
+~~~
+
+**US-15 test results reported November 26–27, 2026**
+
+| Owner-run check | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| Focused SQLite | 63 | 9 | 619 | 5.74 s |
+| Focused MySQL | 72 | 0 | 681 | 97.86 s |
+| Full SQLite | 749 | 65 | 6,439 | 115.13 s |
+| Full MySQL | 814 | 0 | 7,527 | 532.06 s |
+
+The focused sequence and both full regression runs exited 0. Each full profile
+selected 814 cases. SQLite skipped 65 MySQL-specific checks, including native
+storage and InnoDB locking behavior. MySQL passed all 814. Both profiles verified
+that receiving two good units and one damaged unit clears all three outstanding
+units and restores only the two good units to usable stock.
+
+The November 26 full MySQL transcript begins partway through the run and includes
+its summary. The November 27 full SQLite transcript includes the command, test
+output, summary and exit code.
+
 ### How the pool is counted
 
 Under US-04/06 and WD-01/02/03/07, the service subtracts unavailable on-hand
@@ -257,8 +320,8 @@ the room workflow’s current membership and eligibility checks, and the shared
 three-live-Pending-group limit. Submissions lock the requester and pool before
 rechecking the interval. Each successful transaction saves the group, occurrence,
 audit event, retry receipt and status notification together. Physical release takes the same pool lock and records the
-full approved quantity against the occurrence. Future return handling must
-update receipt balances and unavailable on-hand stock together.
+full approved quantity against the occurrence. A damaged return updates the
+receipt balance and unavailable on-hand stock in the same transaction.
 
 ### Owner-run checks and local setup
 
@@ -444,7 +507,7 @@ results and the full SQLite opening omitted. D02 affiliation catalog
 administration and its additive revision migration have owner-run focused and
 full-regression results, subject to the evidence limits below. C01 eligibility
 administration and D05 record earlier implementation and schema checkpoints.
-The local walkthrough verified equipment approval and rejection on November 20. The physical release path passed its focused SQLite and MySQL tests. The local handover walkthrough remains open. Equipment return, role/scope administration and deployment readiness remain open.
+The local walkthrough verified equipment approval and rejection on November 20. The physical release path passed its focused SQLite and MySQL tests. The local handover walkthrough remains open. For physical receipts, see [US-15](#physical-equipment-returns-us-15). Role/scope administration and deployment readiness remain open.
 The leader coordinates the remaining feature work.
 
 For the D03 increment, the owner supplied clean local `main` at

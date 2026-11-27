@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Models\User;
 use App\Services\EquipmentReservationService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -55,6 +56,17 @@ class EquipmentBookingFixtures
         $occurrence = DB::table('reservation_occurrences')->where('group_id', $fixture['group'])->sole();
 
         return [...$fixture, 'custodian' => $custodian, 'occurrence' => (string) $occurrence->id];
+    }
+
+    public static function releasedForReturn(): array
+    {
+        $fixture = self::approvedForRelease();
+        $receiver = User::factory()->create();
+        RoomDecisionFixtures::assign($receiver, $fixture['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
+        Carbon::setTestNow(Carbon::parse('2026-11-27 10:15', 'Asia/Manila'));
+        $release = app(EquipmentReservationService::class)->release($fixture['custodian'], $fixture['occurrence'], self::releaseCommand());
+
+        return [...$fixture, 'receiver' => $receiver, 'loan' => $release['loan_id']];
     }
 
     public static function releaseCommand(): array

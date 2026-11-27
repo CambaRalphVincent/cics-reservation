@@ -5,6 +5,7 @@ use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\EquipmentDecisionController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
+use App\Http\Controllers\EquipmentReturnController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomCatalogController;
@@ -137,6 +138,16 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-no-shows')->nam
         ->middleware('throttle:equipment-release-read')->name('show');
     Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-release-write')->name('store');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('staff/equipment-returns')->name('staff.equipment-returns.')->group(function () {
+    Route::get('/', [EquipmentReturnController::class, 'index'])->middleware('throttle:equipment-return-read')->name('index');
+    Route::get('/{occurrence}', [EquipmentReturnController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-read')->name('show');
+    Route::post('/{occurrence}/preview', [EquipmentReturnController::class, 'preview'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-read')->name('preview');
+    Route::post('/{occurrence}', [EquipmentReturnController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-write')->name('store');
 });
 
 require __DIR__.'/auth.php';

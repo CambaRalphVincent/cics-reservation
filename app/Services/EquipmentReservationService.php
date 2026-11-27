@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class EquipmentReservationService
 {
+    use EquipmentReturnCommands;
     use ReservationSubmissionSupport;
 
     private const REVISION_FIELDS = [
@@ -126,7 +127,7 @@ class EquipmentReservationService
         $hash = $this->hash(['occurrence_id' => $occurrenceId, ...$data]);
 
         return DB::transaction(function () use ($actorId, $occurrenceId, $data, $hash, $ability, $operation, $noShow): array {
-            [$custodian, $scope, $pool, $group, $occurrence] = $this->lockPickup($actorId, $occurrenceId, $ability);
+            [$custodian, $scope, $pool, $group, $occurrence] = $this->lockCustody($actorId, $occurrenceId, $ability);
             if ($result = $this->replay($actorId, $operation, $data, $hash)) {
                 return $result;
             }
@@ -168,7 +169,7 @@ class EquipmentReservationService
         }, 3);
     }
 
-    private function lockPickup(string $actorId, string $occurrenceId, string $ability): array
+    private function lockCustody(string $actorId, string $occurrenceId, string $ability): array
     {
         // Discover immutable parents only. Use current locking reads for all decision inputs.
         $parents = DB::table('reservation_occurrences as o')->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
@@ -184,9 +185,19 @@ class EquipmentReservationService
         $group = DB::table('reservation_groups')->where('id', $parents->id)->lockForUpdate()->firstOrFail();
         abort_unless((string) $group->resource_id === (string) $pool->id && (string) $group->term_id === (string) $parents->term_id, 404);
         $noShow = $ability === EquipmentDecisionAccess::NO_SHOW;
-        abort_if((string) $group->requester_id === $actorId, 403,
-            $noShow ? 'Another assigned custodian must record this uncollected pickup.' : 'Another assigned custodian must release this equipment.');
-        $occurrences = DB::table('reservation_occurrences')->where('group_id', $group->id)->orderBy('id')->limit(2)->lockForUpdate()->get();
+        abort_if((string) $group->requester_id === $actorId, 403, match ($ability) {
+            EquipmentDecisionAccess::RECEIVE => 'Another assigned custodian must receive this equipment.',
+            EquipmentDecisionAccess::NO_SHOW => 'Another assigned custodian must record this uncollected pickup.',
+            default => 'Another assigned custodian must release this equipment.',
+        });
+        $children = DB::table('reservation_occurrences')->where('group_id', $group->id);
+        if ($ability === EquipmentDecisionAccess::RECEIVE) {
+            $occurrence = $children->where('id', $occurrenceId)->lockForUpdate()->first();
+            abort_unless($occurrence !== null && (string) $occurrence->id === $occurrenceId, 404);
+
+            return [$custodian, $scope, $pool, $group, $occurrence];
+        }
+        $occurrences = $children->orderBy('id')->limit(2)->lockForUpdate()->get();
         abort_unless($occurrences->count() === 1, 409,
             $noShow ? 'A no-show requires a single-occurrence equipment request.' : 'Release requires a single-occurrence equipment request.');
         $occurrence = $occurrences->first();

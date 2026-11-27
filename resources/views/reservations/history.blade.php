@@ -7,6 +7,9 @@
                     · {{ $event->event_type }}
                     · {{ $event->decision_actor_name ?? $event->actor_name ?? ($event->actor_id === null ? __('System') : __('Account #:id', ['id' => $event->actor_id])) }}
                 </span>
+                @if ($event->event_type === 'equipment.returned' && isset($event->receipt_good, $event->receipt_damaged))
+                    <p>{{ __('Received in good condition: :good · Received damaged: :damaged', ['good' => $event->receipt_good, 'damaged' => $event->receipt_damaged]) }}</p>
+                @endif
                 @if ($event->reason !== null)<p class="mt-1 break-words">{{ $event->reason }}</p>@endif
             </li>
         @empty

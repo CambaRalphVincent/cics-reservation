@@ -2,12 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 
 abstract class ReservationFormController extends Controller
 {
+    // Both the borrower and staff views join the selected occurrence's loan as "loan".
+    protected function addReturnTotals(Builder $query): void
+    {
+        $receipts = DB::table('custody_receipts')->whereColumn('loan_id', 'loan.id');
+        $query->selectSub((clone $receipts)->selectRaw('COALESCE(SUM(good_delta), 0)'), 'returned_good')
+            ->selectSub($receipts->selectRaw('COALESCE(SUM(damaged_delta), 0)'), 'returned_damaged');
+    }
+
     protected function choices(Request $request, string $kind): array
     {
         $selected = $request->input('user_affiliation_id', $request->old('user_affiliation_id', ''));

@@ -12,6 +12,8 @@ class EquipmentDecisionAccess
 
     public const NO_SHOW = 'equipment.no-show-assigned';
 
+    public const RECEIVE = 'equipment.receive-assigned';
+
     public function __construct(private CurrentAdministrativeAccess $permissions) {}
 
     // A null query means there is no current private-detail permission.
@@ -39,6 +41,11 @@ class EquipmentDecisionAccess
         return $this->custodyPools($actor, self::NO_SHOW);
     }
 
+    public function receivablePools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::RECEIVE);
+    }
+
     private function custodyPools(User $actor, string $ability): ?Builder
     {
         $viewable = $this->viewablePools($actor);
@@ -53,7 +60,7 @@ class EquipmentDecisionAccess
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object
     {
         $permitted = match ($ability) {
-            self::RELEASE, self::NO_SHOW => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
+            self::RELEASE, self::NO_SHOW, self::RECEIVE => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
             default => $this->permissions->hasRoomStaffPermission($actor, $ability, $lock),
         };
         if (! $permitted) {

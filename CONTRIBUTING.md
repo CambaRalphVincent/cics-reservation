@@ -6,7 +6,16 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment no-show batch
+## Current equipment return batch
+
+The owner created `feature/equipment-borrowing-returns` at the US-14 no-show
+checkpoint `0fcafed`. Review the two-good, one-damaged receipt scenario,
+the independent receive permission, the loan balance, and the links between a
+damaged receipt, its condition issue and the inventory event. Run the focused
+SQLite and MySQL profiles sequentially on disposable data before the local demo.
+[US-15 walkthrough and focused checks](README.md#physical-equipment-returns-us-15)
+
+## Equipment no-show checkpoint
 
 The owner started `feature/equipment-borrowing-no-show` from the clean
 handover checkpoint `2f850fd`. Review the exact cutoff, the custodian’s

@@ -73,13 +73,18 @@ class EquipmentReservationStorageTest extends TestCase
         $f = Equipment::make();
         [$group, $occurrence] = $this->approvedBooking($f);
         DB::table('equipment_loans')->insert($this->loan($f, $occurrence));
-        // Laravel selects the batch before filtering by path, even with later migrations installed.
+        // Roll back the return tables first because their foreign keys protect custody receipts.
+        $paths = [
+            self::MIGRATION,
+            'database/migrations/2026_11_26_000000_create_condition_issues_table.php',
+            'database/migrations/2026_11_26_000100_create_inventory_events_table.php',
+        ];
         $batch = DB::table('migrations')->where('migration', pathinfo(self::MIGRATION, PATHINFO_FILENAME))->soleValue('batch');
-        $this->artisan('migrate:rollback', ['--path' => [self::MIGRATION], '--batch' => $batch])->assertExitCode(0);
+        $this->artisan('migrate:rollback', ['--path' => $paths, '--batch' => $batch])->assertExitCode(0);
         $this->assertFalse(Schema::hasTable('equipment_loans'));
         $this->assertFalse(Schema::hasTable('custody_receipts'));
         $this->assertDatabaseHas('reservation_occurrences', ['id' => $occurrence, 'group_id' => $group]);
-        $this->artisan('migrate', ['--path' => [self::MIGRATION]])->assertExitCode(0);
+        $this->artisan('migrate', ['--path' => $paths])->assertExitCode(0);
         $this->assertDatabaseCount('equipment_loans', 0);
         $this->assertDatabaseCount('custody_receipts', 0);
         $this->assertDatabaseHas('reservation_groups', ['id' => $group, 'resource_id' => $f['pool']]);
