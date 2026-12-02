@@ -373,12 +373,21 @@ Before the MySQL fix, the focused SQLite run passed 84 tests with 10 skipped
 regression twice on SQLite. Both runs passed all 12 assertions (2.30 s and
 1.24 s).
 
-The two-account browser check for damage resolution and closure is pending.
-From the application root in the classroom workspace, start the isolated helper
-with `php ../tmp/us14-browser-rehearsal/rehearse.php --resolution`.
-Receive two laptops in good condition and one damaged. Check the closure screen
-before and after resolving that issue. Confirm closure, then verify the timestamp
-and both history entries from the borrower account.
+**December 2 browser rehearsal on isolated SQLite.** The two-account check
+passed for implementation commit `39cf8a5`, occurrence 1 of reservation
+`d9c56791-e253-42b2-abcc-83a9b09b2aa6`. The helper used a simulated Manila
+clock on November 27, 2026.
+
+| Simulated time | Custodian action | What the browser showed |
+|---|---|---|
+| 10:19:20 | Recorded one receipt for all three laptops, two good and one damaged, with the note “Screen cracked”. | Zero units outstanding and one unresolved issue. The loan was Open and the closure screen offered no confirmation. |
+| 10:22:01 | Recorded a repair for one laptop. | The borrower’s history recorded one unit restored to usable stock. The custodian saw zero unresolved issues and an Open loan. |
+| 10:23:05 | Confirmed closure after reviewing the zero balances. | Both accounts showed the loan as Closed at the same time. The borrower’s reservation still showed Approved. |
+
+The borrower’s history listed `equipment.damage-resolved` followed by
+`equipment.loan-closed`, both attributed to Rehearsal Custodian. The original
+receipt still showed the unit returned damaged. To repeat the check from the
+application root, run `php ../tmp/us14-browser-rehearsal/rehearse.php --resolution`.
 
 Before applying either migration to a persistent local database, preserve a
 backup. The schema rollback guards stop if removal would discard new inspection
