@@ -160,7 +160,7 @@ class RoomReservationController extends ReservationFormController
         if ($isEquipment) {
             $occurrencesQuery->leftJoin('equipment_loans as loan', 'loan.occurrence_id', '=', 'o.id')
                 ->leftJoin('equipment_no_shows as missed', 'missed.occurrence_id', '=', 'o.id')
-                ->select(['o.*', 'loan.id as loan_id', 'loan.released_qty', 'loan.released_at', 'loan.due_at as loan_due_at',
+                ->select(['o.*', 'loan.id as loan_id', 'loan.released_qty', 'loan.released_at', 'loan.due_at as loan_due_at', 'loan.closed_at',
                     'missed.recorded_at as no_show_at', 'missed.reason as no_show_reason']);
             $this->addReturnTotals($occurrencesQuery);
         }
@@ -176,7 +176,7 @@ class RoomReservationController extends ReservationFormController
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),
             'occurrences' => $occurrences, 'isEquipment' => $isEquipment, 'state' => $state, 'canCancel' => $canCancel,
             'history' => RoomReservationHistory::query((string) $record->id)
-                ->addSelect('after->good_qty as receipt_good', 'after->damaged_qty as receipt_damaged')
+                ->addSelect('after->good_qty as receipt_good', 'after->damaged_qty as receipt_damaged', 'after->restored_qty as restored_qty', 'after->action as condition_action')
                 ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'notifications' => DB::table('notification_outbox')->where('group_id', $record->id)
                 ->where('recipient_id', $request->user()->getKey())->orderBy('id')->limit(20)->get(['kind', 'delivery_state', 'due_at']),

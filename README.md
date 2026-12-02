@@ -261,8 +261,7 @@ For a separate synthetic three-unit loan, receive two good units first. One
 unit remains outstanding and two become usable. Receive the final unit as
 damaged. Outstanding reaches zero, a damage issue opens and the damaged unit
 stays unavailable. The loan stays open for an explicit closure workflow.
-Missing observations, inspection, repair, corrections and closure are later
-work.
+The next custody workflow covers inspection, repair and explicit loan closure.
 
 The return transaction reuses the existing loan, custody receipt, audit and
 command receipt tables. It rechecks the acting custodian's receive permission
@@ -321,6 +320,70 @@ The borrower's two `equipment.returned` history entries account for the
 intermediate balance of one outstanding laptop. Both accounts showed the final
 balance of two good, one damaged and zero outstanding. The custodian's page
 reported that the loan was open. The borrower's reservation showed Approved.
+
+### Damage resolution and loan closure
+
+A damaged return keeps its original condition note and receipt. To put a unit back
+in service, open **Dashboard → Resolve damaged equipment**. Select the issue,
+choose inspection or repair, and enter the number of units verified fit for use.
+Record the findings and the reference for the inspection or repair, then preview
+and confirm. Repeating the same confirmation restores each unit once. The borrower
+can see the resolution in the reservation history. Staff retain the evidence reference.
+
+From **Dashboard → Review equipment loan closures**, open the loan and preview
+closure. The three-laptop example is ready when all three units have been received
+and the one damaged unit has been verified fit. An authorized custodian explicitly
+confirms closure. The borrower's history then shows when the loan closed and who
+closed it. The reservation retains its approved decision.
+
+Private reviews require `reservation.view-assigned` for the pool. Returning
+equipment to usable stock requires both `equipment.condition-assigned` and
+`equipment.reconcile-assigned` for that same pool. Closure requires its own
+`equipment.close-assigned` assignment. A different custodian handles a
+borrower's own loan. Changed balances and assignments require a fresh review.
+
+The November 27 migrations create `condition_events` and extend
+`inventory_events` in that order. A restoration preserves the original damage
+entry and links a new negative unavailable-stock adjustment to the inspection
+or repair. Loan closure checks both outstanding units and unresolved issues.
+A legacy damaged receipt without a matching issue requires reconciliation.
+Missing-unit accounting and receipt corrections are separate workflows.
+
+**Owner verification.** From the application root, run the profiles in order.
+The SQLite profile uses a temporary database. The MySQL profile can erase test
+data and requires the disposable `cics_reservation_testing` database. Follow the
+target checks in [TESTING.md](TESTING.md) before running it.
+
+~~~powershell
+$cases = 'EquipmentLoanResolution|EquipmentReturn|EquipmentReservationStorage|EquipmentRelease|EquipmentNoShow'
+php vendor/bin/pest --configuration=phpunit.xml --filter="$cases" --stop-on-error --stop-on-failure
+if ($LASTEXITCODE -eq 0) {
+    php vendor/bin/pest --configuration=phpunit.mysql.xml --filter="$cases" --stop-on-error --stop-on-failure
+}
+~~~
+
+On December 2, the owner verified the corrected ledger rollback on disposable
+MySQL. The populated-ledger regression passed all 12 assertions in 4.16 s.
+The focused MySQL suite then passed all 94 tests (904 assertions) in 108.40 s.
+The command sequence exited 0. This covers the earlier MySQL error 1832 during
+rollback, including preservation of the original receipt link and unique index.
+
+Before the MySQL fix, the focused SQLite run passed 84 tests with 10 skipped
+(828 assertions). On December 2, the owner ran the updated populated-ledger
+regression twice on SQLite. Both runs passed all 12 assertions (2.30 s and
+1.24 s).
+
+The two-account browser check for damage resolution and closure is pending.
+From the application root in the classroom workspace, start the isolated helper
+with `php ../tmp/us14-browser-rehearsal/rehearse.php --resolution`.
+Receive two laptops in good condition and one damaged. Check the closure screen
+before and after resolving that issue. Confirm closure, then verify the timestamp
+and both history entries from the borrower account.
+
+Before applying either migration to a persistent local database, preserve a
+backup. The schema rollback guards stop if removal would discard new inspection
+or stock restoration history. Retain any work recorded after the backup when
+planning recovery.
 
 ### How the pool is counted
 

@@ -53,15 +53,8 @@ trait EquipmentReturnCommands
             $now = CarbonImmutable::now('UTC');
             abort_if($now < RoomBookingPolicy::utc($loan->released_at), 409, 'A return cannot precede the physical handover.');
 
-            // A locking read sees receipts committed after parent discovery even under MySQL REPEATABLE READ.
-            $totals = DB::table('custody_receipts')->where('loan_id', $loan->id)->sharedLock()
-                ->selectRaw('COALESCE(SUM(good_delta), 0) AS good, COALESCE(SUM(damaged_delta), 0) AS damaged')->first();
             $released = (int) $loan->released_qty;
-            $good = (int) $totals->good;
-            $damaged = (int) $totals->damaged;
-            abort_if($good < 0 || $damaged < 0 || $good > $released || $damaged > $released - $good,
-                409, 'The equipment custody balances need administrator review.');
-            $outstanding = $released - $good - $damaged;
+            $outstanding = $this->loanReceiptBalance($loan)['outstanding'];
             $remaining = $outstanding - $data['good_qty'] - $data['damaged_qty'];
             abort_if($remaining < 0, 409, 'This receipt exceeds the outstanding quantity.');
             abort_if((int) $loan->version >= 2147483647 || ($data['damaged_qty'] > 0
@@ -86,6 +79,20 @@ trait EquipmentReturnCommands
 
             return [...$result, 'replayed' => false];
         }, 3);
+    }
+
+    private function loanReceiptBalance(object $loan): array
+    {
+        // Read the current receipts after acquiring the pool and loan locks.
+        $totals = DB::table('custody_receipts')->where('loan_id', $loan->id)->sharedLock()
+            ->selectRaw('COALESCE(SUM(good_delta), 0) AS good, COALESCE(SUM(damaged_delta), 0) AS damaged, MAX(recorded_at) AS latest')->first();
+        $released = (int) $loan->released_qty;
+        $good = (int) $totals->good;
+        $damaged = (int) $totals->damaged;
+        abort_if($good < 0 || $damaged < 0 || $good > $released || $damaged > $released - $good,
+            409, 'The equipment custody balances need administrator review.');
+
+        return ['outstanding' => $released - $good - $damaged, 'last_received_at' => $totals->latest];
     }
 
     private function returnInput(array $input, bool $confirm): array

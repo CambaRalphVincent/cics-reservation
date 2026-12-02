@@ -61,5 +61,17 @@
         @elseif ($remaining === 0)
             <p>{{ $record->closed_at === null ? __('All released units have been received. The loan is open.') : __('This loan is closed.') }}</p>
         @endif
+        @unless (isset($preview))
+            @if ($record->canReviewDamage || $record->canReviewClosure)
+                <div class="flex flex-wrap items-center gap-4">
+                    @if ($record->canReviewDamage)
+                        <a class="underline text-indigo-700" href="{{ route('staff.equipment-repairs.show', $record->id) }}">{{ __('Review damaged equipment') }}</a>
+                    @endif
+                    @if ($record->canReviewClosure)
+                        <a class="underline text-indigo-700" href="{{ route('staff.equipment-closures.show', $record->id) }}">{{ __('Review loan closure') }}</a>
+                    @endif
+                </div>
+            @endif
+        @endunless
     </div></div>
 </x-app-layout>

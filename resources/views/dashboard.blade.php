@@ -43,6 +43,12 @@
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->receivablePools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-returns.index') }}" class="text-sm underline text-indigo-700">{{ __('Receive assigned equipment returns') }}</a></p>
                     @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->conditionPools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-repairs.index') }}" class="text-sm underline text-indigo-700">{{ __('Resolve damaged equipment') }}</a></p>
+                    @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->closablePools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-closures.index') }}" class="text-sm underline text-indigo-700">{{ __('Review equipment loan closures') }}</a></p>
+                    @endif
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->noShowPools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-no-shows.index') }}" class="text-sm underline text-indigo-700">{{ __('Review closed pickup windows') }}</a></p>
                     @endif

@@ -25,6 +25,10 @@
                         <div><dt class="font-medium">{{ __('Returned in good condition') }}</dt><dd>{{ $released->returned_good }}</dd></div>
                         <div><dt class="font-medium">{{ __('Returned damaged') }}</dt><dd>{{ $released->returned_damaged }}</dd></div>
                         <div><dt class="font-medium">{{ __('Outstanding quantity') }}</dt><dd>{{ $released->released_qty - $released->returned_good - $released->returned_damaged }}</dd></div>
+                        <div><dt class="font-medium">{{ __('Loan status') }}</dt><dd>{{ $released->closed_at === null ? __('Open') : __('Closed') }}</dd></div>
+                        @if ($released->closed_at !== null)
+                            <div><dt class="font-medium">{{ __('Closed at (Manila)') }}</dt><dd>{{ \App\Services\RoomBookingPolicy::utc($released->closed_at)->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}</dd></div>
+                        @endif
                         <div><dt class="font-medium">{{ __('Released at (Manila)') }}</dt><dd>{{ \Carbon\CarbonImmutable::parse($released->released_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}</dd></div>
                         <div><dt class="font-medium">{{ __('Due at (Manila)') }}</dt><dd>{{ \Carbon\CarbonImmutable::parse($released->loan_due_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }}</dd></div>
                     </dl>

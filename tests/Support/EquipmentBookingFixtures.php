@@ -69,6 +69,28 @@ class EquipmentBookingFixtures
         return [...$fixture, 'receiver' => $receiver, 'loan' => $release['loan_id']];
     }
 
+    public static function damagedForInspection(int $good = 1, int $damaged = 2): array
+    {
+        $fixture = self::releasedForReturn();
+        self::recordReturn($fixture, $good, $damaged);
+        RoomDecisionFixtures::assign($fixture['receiver'], $fixture['pool'], [
+            'equipment.condition-assigned', 'equipment.reconcile-assigned', 'equipment.close-assigned',
+        ]);
+
+        return [...$fixture, 'issue' => (string) DB::table('condition_issues')->where('loan_id', $fixture['loan'])->soleValue('id')];
+    }
+
+    public static function recordReturn(array $fixture, int $good, int $damaged): void
+    {
+        $service = app(EquipmentReservationService::class);
+        $preview = $service->previewReturn($fixture['receiver'], $fixture['occurrence'], [
+            'good_qty' => (string) $good, 'damaged_qty' => (string) $damaged, 'condition_notes' => 'Synthetic desk inspection.',
+        ]);
+        $service->receive($fixture['receiver'], $fixture['occurrence'], [
+            ...$preview['input'], ...$preview['versions'], 'idempotency_key' => (string) Str::uuid(),
+        ]);
+    }
+
     public static function releaseCommand(): array
     {
         return ['confirm_release' => '1', 'expected_version' => '1', 'expected_scope_revision' => '0',

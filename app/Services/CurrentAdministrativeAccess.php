@@ -34,7 +34,10 @@ class CurrentAdministrativeAccess
 
     public function hasEquipmentCustodyPermission(User $actor, string $ability, bool $lock = false): bool
     {
-        if (! in_array($ability, [EquipmentDecisionAccess::RELEASE, EquipmentDecisionAccess::NO_SHOW, EquipmentDecisionAccess::RECEIVE], true)) {
+        if (! in_array($ability, [
+            EquipmentDecisionAccess::RELEASE, EquipmentDecisionAccess::NO_SHOW, EquipmentDecisionAccess::RECEIVE,
+            EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::RECONCILE, EquipmentDecisionAccess::CLOSE,
+        ], true)) {
             return false;
         }
 

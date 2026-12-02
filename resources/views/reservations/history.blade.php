@@ -10,6 +10,13 @@
                 @if ($event->event_type === 'equipment.returned' && isset($event->receipt_good, $event->receipt_damaged))
                     <p>{{ __('Received in good condition: :good · Received damaged: :damaged', ['good' => $event->receipt_good, 'damaged' => $event->receipt_damaged]) }}</p>
                 @endif
+                @if ($event->event_type === 'equipment.damage-resolved' && isset($event->restored_qty))
+                    <p>{{ __('Units restored to usable stock') }} · {{ $event->restored_qty }}
+                        @if (($event->condition_action ?? null) === 'inspection') · {{ __('Inspection') }}
+                        @elseif (($event->condition_action ?? null) === 'repair') · {{ __('Repair') }}
+                        @endif
+                    </p>
+                @endif
                 @if ($event->reason !== null)<p class="mt-1 break-words">{{ $event->reason }}</p>@endif
             </li>
         @empty

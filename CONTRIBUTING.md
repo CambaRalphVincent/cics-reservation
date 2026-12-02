@@ -6,7 +6,16 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment return batch
+## Current equipment damage and closure work
+
+The November 27 return checkpoint is `700eba8`. Review a damaged receipt
+through inspection or repair, one restoration to usable stock, and explicit
+closure after all units and issues are accounted for. The two migrations retain
+existing receipt history. Run the focused SQLite and disposable MySQL checks
+before rehearsing the two-account browser flow.
+[Walkthrough, permissions and verification](README.md#damage-resolution-and-loan-closure)
+
+## Equipment return checkpoint
 
 The owner created `feature/equipment-borrowing-returns` at the US-14 no-show
 checkpoint `0fcafed`. Review the two-good, one-damaged receipt scenario,

@@ -14,6 +14,12 @@ class EquipmentDecisionAccess
 
     public const RECEIVE = 'equipment.receive-assigned';
 
+    public const CONDITION = 'equipment.condition-assigned';
+
+    public const RECONCILE = 'equipment.reconcile-assigned';
+
+    public const CLOSE = 'equipment.close-assigned';
+
     public function __construct(private CurrentAdministrativeAccess $permissions) {}
 
     // A null query means there is no current private-detail permission.
@@ -46,6 +52,21 @@ class EquipmentDecisionAccess
         return $this->custodyPools($actor, self::RECEIVE);
     }
 
+    public function conditionPools(User $actor): ?Builder
+    {
+        $pools = $this->custodyPools($actor, self::CONDITION);
+        if ($pools === null || ! $this->permissions->hasEquipmentCustodyPermission($actor, self::RECONCILE)) {
+            return null;
+        }
+
+        return $pools->whereIn('staff_scopes.resource_id', $this->scopes($actor, self::RECONCILE)->select('staff_scopes.resource_id'));
+    }
+
+    public function closablePools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::CLOSE);
+    }
+
     private function custodyPools(User $actor, string $ability): ?Builder
     {
         $viewable = $this->viewablePools($actor);
@@ -60,7 +81,7 @@ class EquipmentDecisionAccess
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object
     {
         $permitted = match ($ability) {
-            self::RELEASE, self::NO_SHOW, self::RECEIVE => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
+            self::RELEASE, self::NO_SHOW, self::RECEIVE, self::CONDITION, self::RECONCILE, self::CLOSE => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
             default => $this->permissions->hasRoomStaffPermission($actor, $ability, $lock),
         };
         if (! $permitted) {

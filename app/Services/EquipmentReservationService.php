@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class EquipmentReservationService
 {
+    use EquipmentLoanResolutionCommands;
     use EquipmentReturnCommands;
     use ReservationSubmissionSupport;
 
@@ -187,11 +188,13 @@ class EquipmentReservationService
         $noShow = $ability === EquipmentDecisionAccess::NO_SHOW;
         abort_if((string) $group->requester_id === $actorId, 403, match ($ability) {
             EquipmentDecisionAccess::RECEIVE => 'Another assigned custodian must receive this equipment.',
+            EquipmentDecisionAccess::CONDITION => 'Another assigned custodian must resolve this damage.',
+            EquipmentDecisionAccess::CLOSE => 'Another assigned custodian must close this loan.',
             EquipmentDecisionAccess::NO_SHOW => 'Another assigned custodian must record this uncollected pickup.',
             default => 'Another assigned custodian must release this equipment.',
         });
         $children = DB::table('reservation_occurrences')->where('group_id', $group->id);
-        if ($ability === EquipmentDecisionAccess::RECEIVE) {
+        if (in_array($ability, [EquipmentDecisionAccess::RECEIVE, EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::CLOSE], true)) {
             $occurrence = $children->where('id', $occurrenceId)->lockForUpdate()->first();
             abort_unless($occurrence !== null && (string) $occurrence->id === $occurrenceId, 404);
 
