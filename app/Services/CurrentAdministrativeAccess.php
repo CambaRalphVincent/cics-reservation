@@ -44,6 +44,11 @@ class CurrentAdministrativeAccess
         return $this->hasCurrentPermission($actor, $ability, $lock);
     }
 
+    public function canViewOverdueEquipment(User $actor): bool
+    {
+        return $this->hasCurrentPermission($actor, EquipmentDecisionAccess::OVERDUE, lock: false);
+    }
+
     private function hasCurrentPermission(User $actor, string $ability, bool $lock): bool
     {
         // Mutations supply the already locked actor. Screens also reload identity.

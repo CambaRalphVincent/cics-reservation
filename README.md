@@ -46,6 +46,10 @@ If an approved pickup window closes before handover, open **Review closed pickup
 
 Open **Receive assigned equipment returns** and record the units physically received in good or damaged condition. A partial receipt reduces the outstanding count by the number received. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
 
+### Overdue equipment (US-17)
+
+Open **View overdue equipment** on the dashboard to see overdue loans for pools where you have the `overdue.view-assigned` permission and an active matching assignment. A loan first appears after its due time in Manila if any released units are still outstanding. The oldest due loans appear first. A missing unit stays in that count until received. Once every unit has been received, the loan leaves the list even if a damaged unit still needs repair.
+
 ### Missing equipment and physical recovery
 
 Use **Record missing equipment** to enter the newly missing quantity, a reason the borrower can read, and a staff evidence reference. Reporting one of three outstanding laptops leaves three outstanding, including one missing. When that laptop comes back, select its issue under **Recover missing equipment** and record its condition. Its recovery reduces both counts by one. Use ordinary returns for the other laptops. [Recovery verification](VERIFICATION_HISTORY.md#missing-equipment-and-physical-recovery)
