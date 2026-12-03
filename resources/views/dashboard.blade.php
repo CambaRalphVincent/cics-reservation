@@ -43,6 +43,12 @@
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->receivablePools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-returns.index') }}" class="text-sm underline text-indigo-700">{{ __('Receive assigned equipment returns') }}</a></p>
                     @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->missingPools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-missing.index') }}" class="text-sm underline text-indigo-700">{{ __('Record missing equipment') }}</a></p>
+                    @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->recoverablePools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-recoveries.index') }}" class="text-sm underline text-indigo-700">{{ __('Recover missing equipment') }}</a></p>
+                    @endif
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->conditionPools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-repairs.index') }}" class="text-sm underline text-indigo-700">{{ __('Resolve damaged equipment') }}</a></p>
                     @endif

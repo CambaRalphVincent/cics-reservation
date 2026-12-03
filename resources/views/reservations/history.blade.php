@@ -7,8 +7,14 @@
                     · {{ $event->event_type }}
                     · {{ $event->decision_actor_name ?? $event->actor_name ?? ($event->actor_id === null ? __('System') : __('Account #:id', ['id' => $event->actor_id])) }}
                 </span>
-                @if ($event->event_type === 'equipment.returned' && isset($event->receipt_good, $event->receipt_damaged))
+                @if (in_array($event->event_type, ['equipment.returned', 'equipment.missing-recovered'], true) && isset($event->receipt_good, $event->receipt_damaged))
                     <p>{{ __('Received in good condition: :good · Received damaged: :damaged', ['good' => $event->receipt_good, 'damaged' => $event->receipt_damaged]) }}</p>
+                @endif
+                @if ($event->event_type === 'equipment.missing-observed' && isset($event->observed_qty))
+                    <p>{{ __('Units reported missing') }} · {{ $event->observed_qty }}</p>
+                @endif
+                @if (in_array($event->event_type, ['equipment.missing-observed', 'equipment.missing-recovered'], true) && isset($event->missing_after))
+                    <p>{{ __('Still reported missing on this loan') }} · {{ $event->missing_after }}</p>
                 @endif
                 @if ($event->event_type === 'equipment.damage-resolved' && isset($event->restored_qty))
                     <p>{{ __('Units restored to usable stock') }} · {{ $event->restored_qty }}

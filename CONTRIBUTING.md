@@ -6,7 +6,14 @@ This guide is for teammates working on the classroom demonstration. Start with
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 
-## Current equipment damage and closure work
+## Current missing-equipment work
+
+Review one loan through an observation, a partial recovery and final receipt.
+Check the independent pool assignments, the receipt linked to each recovery,
+and the closure block while a unit or damage issue remains outstanding.
+[Missing equipment and physical recovery](README.md#missing-equipment-and-physical-recovery)
+
+## Equipment damage and closure checkpoint
 
 The November 27 return checkpoint is `700eba8`. Review a damaged receipt
 through inspection or repair, one restoration to usable stock, and explicit

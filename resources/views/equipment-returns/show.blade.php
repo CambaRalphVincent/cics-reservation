@@ -5,6 +5,7 @@
         <a class="underline text-indigo-700" href="{{ route('staff.equipment-returns.index') }}">{{ __('Assigned equipment returns') }}</a>
         @if (session('status'))<p class="text-green-700" role="status">{{ session('status') }}</p>@endif
         @php($remaining = $preview['outstanding_before'] ?? ($record->released_qty - $record->returned_good - $record->returned_damaged))
+        @php($ordinaryQuantity = $remaining - $record->missing_qty)
         <dl class="space-y-3">
             <div><dt class="font-medium">{{ __('Reference') }}</dt><dd class="break-all">{{ $record->public_reference }} · {{ __('Occurrence :number', ['number' => $record->sequence]) }}</dd></div>
             <div><dt class="font-medium">{{ __('Borrower at submission') }}</dt><dd>{{ $record->borrower }}</dd></div>
@@ -15,6 +16,9 @@
                 <div><dt class="font-medium">{{ __('Returned damaged') }}</dt><dd>{{ $record->returned_damaged }}</dd></div>
             @endunless
             <div><dt class="font-medium">{{ __('Outstanding quantity') }}</dt><dd>{{ $remaining }}</dd></div>
+            @if ($record->missing_qty > 0)
+                <div><dt class="font-medium">{{ __('Reported missing') }}</dt><dd>{{ $record->missing_qty }}</dd></div>
+            @endif
             <div><dt class="font-medium">{{ __('Due at (Manila)') }}</dt><dd>{{ \App\Services\RoomBookingPolicy::utc($record->due_at)->setTimezone('Asia/Manila')->format('d M Y H:i') }}</dd></div>
         </dl>
 
@@ -41,16 +45,16 @@
                     </div>
                 </form>
             </section>
-        @elseif ($record->closed_at === null && $remaining > 0)
+        @elseif ($record->closed_at === null && $ordinaryQuantity > 0)
             <form method="post" action="{{ route('staff.equipment-returns.preview', $record->id) }}" class="border-t pt-5 space-y-4">
                 @csrf
                 <div>
                     <label for="return-good" class="block font-medium">{{ __('Units received in good condition') }}</label>
-                    <input id="return-good" name="good_qty" type="number" min="0" max="{{ $remaining }}" step="1" required value="{{ $draft['good_qty'] ?? 0 }}" class="mt-1 w-full sm:w-36 rounded-md border-gray-300">
+                    <input id="return-good" name="good_qty" type="number" min="0" max="{{ $ordinaryQuantity }}" step="1" required value="{{ $draft['good_qty'] ?? 0 }}" class="mt-1 w-full sm:w-36 rounded-md border-gray-300">
                 </div>
                 <div>
                     <label for="return-damaged" class="block font-medium">{{ __('Units received damaged') }}</label>
-                    <input id="return-damaged" name="damaged_qty" type="number" min="0" max="{{ $remaining }}" step="1" required value="{{ $draft['damaged_qty'] ?? 0 }}" class="mt-1 w-full sm:w-36 rounded-md border-gray-300">
+                    <input id="return-damaged" name="damaged_qty" type="number" min="0" max="{{ $ordinaryQuantity }}" step="1" required value="{{ $draft['damaged_qty'] ?? 0 }}" class="mt-1 w-full sm:w-36 rounded-md border-gray-300">
                 </div>
                 <div>
                     <label for="condition-notes" class="block font-medium">{{ __('Condition notes') }}</label>
@@ -58,10 +62,15 @@
                 </div>
                 <x-primary-button>{{ __('Preview return') }}</x-primary-button>
             </form>
+        @elseif ($remaining > 0 && $record->missing_qty > 0)
+            <p>{{ __('All outstanding units are reported missing. Record each physical return against its missing issue.') }}</p>
         @elseif ($remaining === 0)
             <p>{{ $record->closed_at === null ? __('All released units have been received. The loan is open.') : __('This loan is closed.') }}</p>
         @endif
         @unless (isset($preview))
+            @if ($record->canReviewRecovery)
+                <a class="underline text-indigo-700" href="{{ route('staff.equipment-recoveries.show', $record->id) }}">{{ __('Recover missing equipment') }}</a>
+            @endif
             @if ($record->canReviewDamage || $record->canReviewClosure)
                 <div class="flex flex-wrap items-center gap-4">
                     @if ($record->canReviewDamage)

@@ -176,7 +176,8 @@ class RoomReservationController extends ReservationFormController
         return ['reservation' => $record, 'snapshots' => json_decode($record->snapshots, true, 512, JSON_THROW_ON_ERROR),
             'occurrences' => $occurrences, 'isEquipment' => $isEquipment, 'state' => $state, 'canCancel' => $canCancel,
             'history' => RoomReservationHistory::query((string) $record->id)
-                ->addSelect('after->good_qty as receipt_good', 'after->damaged_qty as receipt_damaged', 'after->restored_qty as restored_qty', 'after->action as condition_action')
+                ->addSelect('after->good_qty as receipt_good', 'after->damaged_qty as receipt_damaged', 'after->restored_qty as restored_qty', 'after->action as condition_action',
+                    'after->quantity as observed_qty', 'after->missing_after as missing_after')
                 ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'notifications' => DB::table('notification_outbox')->where('group_id', $record->id)
                 ->where('recipient_id', $request->user()->getKey())->orderBy('id')->limit(20)->get(['kind', 'delivery_state', 'due_at']),

@@ -80,6 +80,7 @@ class EquipmentReservationStorageTest extends TestCase
             'database/migrations/2026_11_26_000100_create_inventory_events_table.php',
             'database/migrations/2026_11_27_000000_create_condition_events_table.php',
             'database/migrations/2026_11_27_000100_extend_inventory_events_for_damage_resolution.php',
+            'database/migrations/2026_12_03_000000_create_equipment_missing_recoveries_table.php',
         ];
         $batch = DB::table('migrations')->where('migration', pathinfo(self::MIGRATION, PATHINFO_FILENAME))->soleValue('batch');
         $this->artisan('migrate:rollback', ['--path' => $paths, '--batch' => $batch])->assertExitCode(0);

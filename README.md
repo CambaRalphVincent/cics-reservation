@@ -347,7 +347,8 @@ The November 27 migrations create `condition_events` and extend
 entry and links a new negative unavailable-stock adjustment to the inspection
 or repair. Loan closure checks both outstanding units and unresolved issues.
 A legacy damaged receipt without a matching issue requires reconciliation.
-Missing-unit accounting and receipt corrections are separate workflows.
+Receipt corrections are a separate workflow. For units still out on loan, see
+[Missing equipment and physical recovery](#missing-equipment-and-physical-recovery).
 
 **Owner verification.** From the application root, run the profiles in order.
 The SQLite profile uses a temporary database. The MySQL profile can erase test
@@ -393,6 +394,95 @@ Before applying either migration to a persistent local database, preserve a
 backup. The schema rollback guards stop if removal would discard new inspection
 or stock restoration history. Retain any work recorded after the backup when
 planning recovery.
+
+### Missing equipment and physical recovery
+
+On the staff dashboard, open **Record missing equipment**, choose the loan and
+enter the count, the reason and a staff evidence reference. Preview the observation
+and confirm it. The custodian needs view and condition assignments for that pool.
+Only outstanding units that have yet to be reported can be flagged. For example,
+reporting one of three released laptops leaves three outstanding, including one
+missing. The observation adds no receipt or inventory movement.
+
+When the borrower physically returns a flagged unit, open **Recover missing equipment**
+and select the original missing issue. Enter the good and damaged quantities,
+condition notes and a recovery evidence reference, then preview and confirm.
+Recovery requires both receive and condition assignments on the same pool, plus
+view access to open the screen. A recovery may cover part of an issue. Each
+confirmed recovery creates one physical receipt and links it to that issue.
+Each recovered unit reduces both the outstanding and missing counts by one.
+A damaged recovery opens a damage issue and keeps the unit unavailable until
+inspection or repair restores it to usable stock.
+
+The ordinary return form accepts only the outstanding quantity outside open
+missing issues. The borrower sees the counts and history. Evidence references
+are for staff. The custodian can explicitly close the loan once every unit has
+been received and all condition issues have been resolved.
+
+The additive migration links each recovery to its original missing issue and
+physical receipt on the same loan. Existing receipts keep their IDs and quantities.
+For a persistent local MySQL demo, check the full ledger first with
+`php artisan migrate:status --database=mysql`. A demo last migrated through
+November 23 needs five migrations in timestamp order. November 26 creates the
+condition issues and inventory events tables. November 27 creates condition
+events and extends the inventory ledger. December 3 creates the recovery links.
+If the ledger and schema agree and these are the only pending migrations, pause
+demo writes, take a fresh backup, run `php artisan migrate --database=mysql`,
+then check the full status again. All five should show **Ran**. Rollback stops
+once missing observations or linked recoveries exist. Preserve that history when
+planning a restore or a follow-up migration.
+
+Run each focused check from the application root. The MySQL profile requires the
+disposable test database and its restricted test account described in TESTING.md.
+
+```powershell
+php vendor/bin/pest --configuration=phpunit.xml --filter='EquipmentMissing|EquipmentReturn|EquipmentLoanResolution|EquipmentReservationStorage' --stop-on-error --stop-on-failure
+php vendor/bin/pest --configuration=phpunit.mysql.xml --filter='EquipmentMissing|EquipmentReturn|EquipmentLoanResolution|EquipmentReservationStorage' --stop-on-error --stop-on-failure
+```
+
+On December 3 the owner ran both focused profiles above. SQLite passed 71 cases
+with 739 assertions and skipped six InnoDB-specific cases. MySQL passed all
+77 cases with 786 assertions, including both competing missing-unit commands.
+
+On the same day the owner backed up the local MySQL demo (299,705-byte SQL
+dump) and applied the five custody migrations. The subsequent migration status
+listed all five as **Ran** in batch 6.
+
+For the missing-unit browser rehearsal, run
+`php ../tmp/us14-browser-rehearsal/rehearse.php --resolution` from the application
+root. This helper prepares a separate SQLite loan with three released laptops and
+the required staff assignments. Start with **Record missing equipment**. Flag one,
+receive the other two as good through ordinary returns, then recover the flagged
+unit as good against its issue. Verify the borrower sees zero outstanding and zero
+missing and the loan stays open until the custodian confirms closure.
+
+**December 3 browser rehearsal on isolated SQLite.** For occurrence 1 of
+`7e9b678b-a7dc-4ae9-9eb9-a054f1e66ff5`, the borrower saw three laptops released
+at 14:13:00 Manila. At 14:17:22 the borrower saw `equipment.missing-observed`
+and the reason entered by Rehearsal Custodian in the reservation history. The
+reservation showed **Approved** and the loan showed **Open**, with three
+outstanding and one missing.
+
+At 14:20:36 Rehearsal Custodian received two laptops in good condition. The
+return screen showed one outstanding and one missing and linked to **Recover
+missing equipment**. At 14:22:33 the custodian recovered the final laptop in
+good condition. The recovery screen showed zero outstanding, zero missing and
+no open missing issues. At 14:23:10 the custodian explicitly closed the loan.
+
+The two-account browser check passed. The borrower's history showed
+`equipment.returned`, `equipment.missing-recovered` and `equipment.loan-closed`
+in that order, all recorded by Rehearsal Custodian. The borrower saw three
+returned in good condition, zero damaged, zero outstanding and zero missing.
+The reservation showed **Approved** and the loan showed **Closed** at 14:23:10 Manila.
+
+**December 3 full regression results.** The owner ran both Pest profiles after
+the missing-unit rehearsal. Each profile selected 860 cases. All 68 cases
+skipped on SQLite passed on MySQL.
+
+| Full profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 792 | 68 | 6,890 | 91.63 s | 0 |
+| MySQL | 860 | 0 | 8,006 | 753.05 s | 0 |
 
 ### How the pool is counted
 

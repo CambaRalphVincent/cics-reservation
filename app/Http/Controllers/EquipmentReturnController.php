@@ -89,6 +89,8 @@ class EquipmentReturnController extends EquipmentLoanController
     {
         $record = $this->visibleLoan($actor, $occurrence, $this->access->receivablePools($actor));
         $poolId = (string) $record->resource_id;
+        $record->canReviewRecovery = $record->closed_at === null && $record->missing_qty > 0
+            && $this->access->scope($actor, $poolId, EquipmentDecisionAccess::CONDITION) !== null;
         $record->canReviewDamage = $record->closed_at === null && $record->returned_damaged > 0
             && $this->access->scope($actor, $poolId, EquipmentDecisionAccess::CONDITION) !== null
             && $this->access->scope($actor, $poolId, EquipmentDecisionAccess::RECONCILE) !== null;

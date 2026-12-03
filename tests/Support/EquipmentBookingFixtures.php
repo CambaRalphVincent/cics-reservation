@@ -69,6 +69,31 @@ class EquipmentBookingFixtures
         return [...$fixture, 'receiver' => $receiver, 'loan' => $release['loan_id']];
     }
 
+    public static function releasedForMissingReview(): array
+    {
+        $fixture = self::releasedForReturn();
+        RoomDecisionFixtures::assign($fixture['receiver'], $fixture['pool'], ['equipment.condition-assigned']);
+
+        return $fixture;
+    }
+
+    public static function missingInput(int $quantity = 1): array
+    {
+        return ['quantity' => (string) $quantity, 'reason' => 'The desk count is short.',
+            'evidence_ref' => 'Private desk count M-13'];
+    }
+
+    public static function recoveryInput(string $issue, int $good = 1, int $damaged = 0): array
+    {
+        return ['issue_id' => $issue, 'good_qty' => (string) $good, 'damaged_qty' => (string) $damaged,
+            'condition_notes' => 'Inspected the recovered cameras.', 'evidence_ref' => 'Private recovery R-17'];
+    }
+
+    public static function reviewedCustodyCommand(array $preview): array
+    {
+        return [...$preview['input'], ...$preview['versions'], 'idempotency_key' => (string) Str::uuid()];
+    }
+
     public static function damagedForInspection(int $good = 1, int $damaged = 2): array
     {
         $fixture = self::releasedForReturn();

@@ -4,6 +4,7 @@ use App\Http\Controllers\AffiliationController;
 use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\EquipmentDecisionController;
 use App\Http\Controllers\EquipmentLoanResolutionController;
+use App\Http\Controllers\EquipmentMissingController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\EquipmentReturnController;
@@ -151,14 +152,19 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-returns')->name
         ->middleware('throttle:equipment-return-write')->name('store');
 });
 
-foreach (['equipment-repairs', 'equipment-closures'] as $workflow) {
-    Route::middleware(['auth', 'verified'])->prefix('staff/'.$workflow)->name('staff.'.$workflow.'.')->group(function () {
-        Route::get('/', [EquipmentLoanResolutionController::class, 'index'])->middleware('throttle:equipment-return-read')->name('index');
-        Route::get('/{occurrence}', [EquipmentLoanResolutionController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
+foreach ([
+    'equipment-repairs' => EquipmentLoanResolutionController::class,
+    'equipment-closures' => EquipmentLoanResolutionController::class,
+    'equipment-missing' => EquipmentMissingController::class,
+    'equipment-recoveries' => EquipmentMissingController::class,
+] as $workflow => $controller) {
+    Route::middleware(['auth', 'verified'])->prefix('staff/'.$workflow)->name('staff.'.$workflow.'.')->group(function () use ($controller) {
+        Route::get('/', [$controller, 'index'])->middleware('throttle:equipment-return-read')->name('index');
+        Route::get('/{occurrence}', [$controller, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
             ->middleware('throttle:equipment-return-read')->name('show');
-        Route::post('/{occurrence}/preview', [EquipmentLoanResolutionController::class, 'preview'])->where('occurrence', '[1-9][0-9]{0,19}')
+        Route::post('/{occurrence}/preview', [$controller, 'preview'])->where('occurrence', '[1-9][0-9]{0,19}')
             ->middleware('throttle:equipment-return-read')->name('preview');
-        Route::post('/{occurrence}', [EquipmentLoanResolutionController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
+        Route::post('/{occurrence}', [$controller, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
             ->middleware('throttle:equipment-return-write')->name('store');
     });
 }

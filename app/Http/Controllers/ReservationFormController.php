@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\EquipmentMissingBalance;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Cursor;
@@ -14,7 +15,8 @@ abstract class ReservationFormController extends Controller
     {
         $receipts = DB::table('custody_receipts')->whereColumn('loan_id', 'loan.id');
         $query->selectSub((clone $receipts)->selectRaw('COALESCE(SUM(good_delta), 0)'), 'returned_good')
-            ->selectSub($receipts->selectRaw('COALESCE(SUM(damaged_delta), 0)'), 'returned_damaged');
+            ->selectSub($receipts->selectRaw('COALESCE(SUM(damaged_delta), 0)'), 'returned_damaged')
+            ->selectSub(EquipmentMissingBalance::missingForLoan(), 'missing_qty');
     }
 
     protected function choices(Request $request, string $kind): array

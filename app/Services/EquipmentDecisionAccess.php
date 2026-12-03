@@ -54,12 +54,17 @@ class EquipmentDecisionAccess
 
     public function conditionPools(User $actor): ?Builder
     {
-        $pools = $this->custodyPools($actor, self::CONDITION);
-        if ($pools === null || ! $this->permissions->hasEquipmentCustodyPermission($actor, self::RECONCILE)) {
-            return null;
-        }
+        return $this->custodyPools($actor, self::CONDITION, self::RECONCILE);
+    }
 
-        return $pools->whereIn('staff_scopes.resource_id', $this->scopes($actor, self::RECONCILE)->select('staff_scopes.resource_id'));
+    public function missingPools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::CONDITION);
+    }
+
+    public function recoverablePools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::RECEIVE, self::CONDITION);
     }
 
     public function closablePools(User $actor): ?Builder
@@ -67,15 +72,23 @@ class EquipmentDecisionAccess
         return $this->custodyPools($actor, self::CLOSE);
     }
 
-    private function custodyPools(User $actor, string $ability): ?Builder
+    private function custodyPools(User $actor, string $ability, ?string $alsoRequired = null): ?Builder
     {
         $viewable = $this->viewablePools($actor);
         if ($viewable === null || ! $this->permissions->hasEquipmentCustodyPermission($actor, $ability)) {
             return null;
         }
 
-        return $this->scopes($actor, $ability)->whereIn('staff_scopes.resource_id', $viewable)
+        $pools = $this->scopes($actor, $ability)->whereIn('staff_scopes.resource_id', $viewable)
             ->select('staff_scopes.resource_id');
+        if ($alsoRequired === null) {
+            return $pools;
+        }
+        if (! $this->permissions->hasEquipmentCustodyPermission($actor, $alsoRequired)) {
+            return null;
+        }
+
+        return $pools->whereIn('staff_scopes.resource_id', $this->scopes($actor, $alsoRequired)->select('staff_scopes.resource_id'));
     }
 
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object

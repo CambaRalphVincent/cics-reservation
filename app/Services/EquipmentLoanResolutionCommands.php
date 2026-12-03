@@ -59,17 +59,14 @@ trait EquipmentLoanResolutionCommands
                 if ($previous = $this->replay($actorId, $operation, $data, $hash)) {
                     return $previous;
                 }
-                foreach ($versions as $field => $current) {
-                    abort_unless($data[$field] === $current, 409, 'The loan review changed. Preview the action again.');
-                }
+                $this->requireReviewedLoanVersions($versions, $data);
             }
             abort_if($loan->closed_at !== null, 409, 'This equipment loan is closed.');
             abort_if((int) $loan->version >= 2147483647, 409, 'The loan version cannot advance safely.');
 
             $now = CarbonImmutable::now('UTC');
             $balance = $this->loanReceiptBalance($loan);
-            abort_if($now < RoomBookingPolicy::utc($loan->released_at) || ($balance['last_received_at'] !== null
-                && $now < RoomBookingPolicy::utc($balance['last_received_at'])), 409, 'This action cannot precede the handover or a recorded return.');
+            $this->requireCustodyTime($loan, $balance, $now);
             $result = ['group_id' => (string) $group->id, 'occurrence_id' => $occurrenceId, 'loan_id' => (string) $loan->id,
                 'resource_id' => (string) $pool->id, 'outstanding_qty' => $balance['outstanding']];
             if ($repair) {
@@ -135,10 +132,13 @@ trait EquipmentLoanResolutionCommands
         // Check each obligation independently so an over-resolution on one issue cannot mask another.
         $at = RoomBookingPolicy::stamp($now);
         $blocking = DB::table('condition_issues as i')->leftJoin('condition_events as e', 'e.issue_id', '=', 'i.id')
-            ->where('i.loan_id', $loan->id)->select('i.id')->groupBy('i.id', 'i.opened_qty', 'i.resource_id', 'i.opened_at')
+            ->where('i.loan_id', $loan->id)->where('i.kind', 'damaged')->select('i.id')->groupBy('i.id', 'i.opened_qty', 'i.resource_id', 'i.opened_at')
             ->havingRaw('i.opened_qty <> COALESCE(SUM(e.resolved_delta), 0) OR i.resource_id <> ? OR i.opened_at > ? OR MAX(e.recorded_at) > ?',
                 [$pool->id, $at, $at])->sharedLock()->first();
         abort_if($blocking !== null, 409, 'Every condition issue must be resolved before closing this loan.');
+
+        $missing = $this->missingBalance($loan, $pool, $now);
+        abort_if($missing['total'] !== 0, 409, 'Every missing issue must have a linked recovery receipt before closing this loan.');
 
         // Older receipt data can predate condition tracking. Missing damage evidence cannot authorize closure.
         $untracked = DB::table('custody_receipts as r')->leftJoin('condition_issues as i', 'i.receipt_id', '=', 'r.id')

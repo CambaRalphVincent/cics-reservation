@@ -10,11 +10,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\Support\EquipmentBookingFixtures as Equipment;
+use Tests\Support\RoomBookingFixtures as Rooms;
 use Tests\TestCase;
 
 class EquipmentReturnStorageTest extends TestCase
 {
     use DatabaseMigrations;
+
+    private const MISSING_RECOVERY_MIGRATION = 'database/migrations/2026_12_03_000000_create_equipment_missing_recoveries_table.php';
 
     private const RESOLUTION_MIGRATIONS = [
         'database/migrations/2026_11_27_000000_create_condition_events_table.php',
@@ -25,6 +28,7 @@ class EquipmentReturnStorageTest extends TestCase
         'database/migrations/2026_11_26_000000_create_condition_issues_table.php',
         'database/migrations/2026_11_26_000100_create_inventory_events_table.php',
         ...self::RESOLUTION_MIGRATIONS,
+        self::MISSING_RECOVERY_MIGRATION,
     ];
 
     protected function setUp(): void
@@ -156,6 +160,86 @@ class EquipmentReturnStorageTest extends TestCase
         }
     }
 
+    public function test_missing_recoveries_link_one_physical_receipt_to_a_missing_issue_on_its_own_loan(): void
+    {
+        DB::beginTransaction();
+        try {
+            [$damage, , $fixture] = $this->returnRows();
+            $damagedIssue = DB::table('condition_issues')->insertGetId($damage);
+            $missing = [...$damage, 'receipt_id' => null, 'kind' => 'missing'];
+            $issue = DB::table('condition_issues')->insertGetId($missing);
+            $actor = $damage['opened_by'];
+            $time = $damage['opened_at'];
+            $link = ['issue_id' => $issue, 'loan_id' => $damage['loan_id'],
+                'receipt_id' => $damage['receipt_id'], 'evidence_ref' => 'RECOVERY-17'];
+
+            [, $otherOccurrence] = Rooms::storedGroup($fixture, [
+                'resource_id' => $fixture['pool'], 'decision_state' => 'approved',
+            ], ['state' => 'approved', 'starts_at' => '2026-11-27 02:15:00', 'ends_at' => '2026-11-27 03:15:00']);
+            $otherLoan = DB::table('equipment_loans')->insertGetId([
+                'occurrence_id' => $otherOccurrence, 'released_qty' => 1, 'released_by' => $actor,
+                'released_at' => '2026-11-27 02:15:00', 'due_at' => '2026-11-27 03:15:00',
+            ]);
+            $otherIssue = DB::table('condition_issues')->insertGetId([...$missing, 'loan_id' => $otherLoan]);
+            $correction = DB::table('custody_receipts')->insertGetId([
+                'loan_id' => $link['loan_id'], 'corrects_id' => $link['receipt_id'],
+                'command_id' => $this->command($actor, $time, 'custody.correct'),
+                'kind' => 'correction', 'good_delta' => 0, 'damaged_delta' => -1, 'actor_id' => $actor,
+                'observed_at' => $time, 'recorded_at' => $time, 'reason' => 'Synthetic recount.',
+            ]);
+            foreach ([
+                ['issue_id' => $damagedIssue], ['receipt_id' => $correction],
+                ['issue_id' => $damagedIssue, 'issue_kind' => 'damaged'],
+                ['receipt_id' => $correction, 'receipt_kind' => 'correction'],
+                ['issue_id' => $otherIssue], ['issue_id' => $otherIssue, 'loan_id' => $otherLoan],
+                ['evidence_ref' => '   '], ['issue_id' => 0], ['receipt_id' => 0],
+            ] as $invalid) {
+                $this->assertRejected(fn () => DB::table('equipment_missing_recoveries')->insert([...$link, ...$invalid]));
+            }
+
+            $this->assertDatabaseCount('equipment_missing_recoveries', 0);
+            try {
+                (require base_path(self::MISSING_RECOVERY_MIGRATION))->down();
+                $this->fail('Rollback removed the recovery workflow for an unresolved missing observation.');
+            } catch (\RuntimeException $exception) {
+                $this->assertStringStartsWith('Rollback would leave missing observations', $exception->getMessage());
+            }
+            $this->assertDatabaseHas('condition_issues', ['id' => $issue, ...$missing]);
+            DB::table('equipment_missing_recoveries')->insert($link);
+            $anotherMissingIssue = DB::table('condition_issues')->insertGetId($missing);
+            $this->assertRejected(fn () => DB::table('equipment_missing_recoveries')->insert([...$link, 'issue_id' => $anotherMissingIssue]));
+            $this->assertRejected(fn () => DB::table('condition_issues')->where('id', $issue)->delete());
+            try {
+                (require base_path(self::MISSING_RECOVERY_MIGRATION))->down();
+                $this->fail('Rollback discarded recorded missing recovery evidence.');
+            } catch (\RuntimeException $exception) {
+                $this->assertStringStartsWith('Rollback would discard', $exception->getMessage());
+            }
+            $this->assertDatabaseHas('equipment_missing_recoveries', $link);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_missing_recovery_storage_can_upgrade_and_roll_back_over_existing_custody_history(): void
+    {
+        [$damage] = $this->returnRows();
+        $issue = DB::table('condition_issues')->insertGetId($damage);
+        $name = pathinfo(self::MISSING_RECOVERY_MIGRATION, PATHINFO_FILENAME);
+        $batch = DB::table('migrations')->where('migration', $name)->soleValue('batch');
+        $this->artisan('migrate:rollback', ['--path' => [self::MISSING_RECOVERY_MIGRATION], '--batch' => $batch])->assertExitCode(0);
+        $this->assertFalse(Schema::hasTable('equipment_missing_recoveries'));
+        $this->assertFalse(Schema::hasIndex('condition_issues', 'condition_issues_missing_recovery_target'));
+        $this->assertFalse(Schema::hasIndex('custody_receipts', 'custody_receipts_missing_recovery_target'));
+        $this->assertTrue(Schema::hasIndex('custody_receipts', ['id', 'loan_id'], 'unique'));
+
+        $this->artisan('migrate', ['--path' => [self::MISSING_RECOVERY_MIGRATION]])->assertExitCode(0);
+        $this->assertTrue(Schema::hasIndex('equipment_missing_recoveries', ['loan_id']));
+        $this->assertDatabaseHas('condition_issues', ['id' => $issue, ...$damage]);
+        $this->assertDatabaseHas('custody_receipts', ['id' => $damage['receipt_id'], 'loan_id' => $damage['loan_id']]);
+        $this->assertDatabaseCount('equipment_missing_recoveries', 0);
+    }
+
     private function command(int $actor, string $time, string $operation): int
     {
         $key = (string) Str::uuid();
@@ -182,6 +266,7 @@ class EquipmentReturnStorageTest extends TestCase
                 'kind' => 'damaged', 'opened_qty' => 1, 'opened_by' => $actor, 'opened_at' => $time],
             ['resource_id' => $f['pool'], 'receipt_id' => $receipt, 'command_id' => $command, 'actor_id' => $actor,
                 'total_delta' => 0, 'unavailable_delta' => 1, 'reason' => 'Cracked case.', 'recorded_at' => $time],
+            $f,
         ];
     }
 

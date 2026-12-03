@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\EquipmentDecisionAccess;
+use App\Services\EquipmentMissingBalance;
 use App\Services\RoomDecisionAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -138,7 +139,13 @@ class EquipmentLoanResolutionController extends EquipmentLoanController
 
     private function openIssues(): Builder
     {
-        return DB::table('condition_issues as issue')->where('issue.opened_qty', '>', $this->resolvedQuantity());
+        return DB::table('condition_issues as issue')->where(function (Builder $query) {
+            $query->where(function (Builder $damage) {
+                $damage->where('issue.kind', 'damaged')->where('issue.opened_qty', '>', $this->resolvedQuantity());
+            })->orWhere(function (Builder $missing) {
+                $missing->where('issue.kind', 'missing')->where('issue.opened_qty', '>', EquipmentMissingBalance::recoveredForIssue());
+            });
+        });
     }
 
     private function resolvedQuantity(): Builder
