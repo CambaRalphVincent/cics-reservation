@@ -1,8 +1,7 @@
 # Testing CICS Laan
 
-This is the current test runbook. Historical results and their limitations stay
-in [README.md](README.md); team review and evidence requirements are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+This is the current test runbook. The [verification history](VERIFICATION_HISTORY.md) records past results
+and their limitations. See the [contributing guide](CONTRIBUTING.md) for team review and evidence requirements.
 
 All commands and SQL below are **manual developer steps**. Agents must not run
 Git, migrations or database tests under the current project agreement. Run
@@ -330,7 +329,7 @@ assertions, relevant warnings and sanitized failure details. Identify the tested
 revision with a manual Git command and note any uncommitted changes; see
 [CONTRIBUTING.md](CONTRIBUTING.md). Distinguish your own execution from results
 reported by someone else. Keep historical verification in
-[README.md](README.md) and formal reports in the shared SDLC documents, with
+[VERIFICATION_HISTORY.md](VERIFICATION_HISTORY.md) and formal reports in the shared SDLC documents, with
 private settings and real personal data excluded.
 
 A passing migration suite proves the tested storage behavior. It does not prove

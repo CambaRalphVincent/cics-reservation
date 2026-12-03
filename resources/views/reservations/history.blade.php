@@ -1,0 +1,33 @@
+<section class="border-t pt-5">
+    <h3 class="font-semibold">{{ __('History') }}</h3>
+    <ul class="divide-y">
+        @forelse ($history as $event)
+            <li class="py-3 text-sm">
+                <span>{{ \Carbon\CarbonImmutable::parse($event->recorded_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}
+                    · {{ $event->event_type }}
+                    · {{ $event->decision_actor_name ?? $event->actor_name ?? ($event->actor_id === null ? __('System') : __('Account #:id', ['id' => $event->actor_id])) }}
+                </span>
+                @if (in_array($event->event_type, ['equipment.returned', 'equipment.missing-recovered'], true) && isset($event->receipt_good, $event->receipt_damaged))
+                    <p>{{ __('Received in good condition: :good · Received damaged: :damaged', ['good' => $event->receipt_good, 'damaged' => $event->receipt_damaged]) }}</p>
+                @endif
+                @if ($event->event_type === 'equipment.missing-observed' && isset($event->observed_qty))
+                    <p>{{ __('Units reported missing') }} · {{ $event->observed_qty }}</p>
+                @endif
+                @if (in_array($event->event_type, ['equipment.missing-observed', 'equipment.missing-recovered'], true) && isset($event->missing_after))
+                    <p>{{ __('Still reported missing on this loan') }} · {{ $event->missing_after }}</p>
+                @endif
+                @if ($event->event_type === 'equipment.damage-resolved' && isset($event->restored_qty))
+                    <p>{{ __('Units restored to usable stock') }} · {{ $event->restored_qty }}
+                        @if (($event->condition_action ?? null) === 'inspection') · {{ __('Inspection') }}
+                        @elseif (($event->condition_action ?? null) === 'repair') · {{ __('Repair') }}
+                        @endif
+                    </p>
+                @endif
+                @if ($event->reason !== null)<p class="mt-1 break-words">{{ $event->reason }}</p>@endif
+            </li>
+        @empty
+            <li class="py-3">{{ __('No recorded events.') }}</li>
+        @endforelse
+    </ul>
+    {{ $history->links() }}
+</section>

@@ -1,0 +1,342 @@
+<?php
+
+namespace Tests\Feature\Reservations;
+
+use App\Services\EquipmentReservationService;
+use App\Services\RoomReservationService;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Tests\Support\EquipmentBookingFixtures as Equipment;
+use Tests\Support\RoomBookingFixtures as Rooms;
+use Tests\Support\RoomDecisionFixtures;
+use Tests\TestCase;
+
+class EquipmentReservationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-11-18 09:00', 'Asia/Manila'));
+    }
+
+    public function test_borrower_can_preview_submit_and_open_their_saved_equipment_request(): void
+    {
+        $f = Equipment::make();
+        DB::table('terms')->where('id', $f['term'])->update(['active_import_id' => null]);
+        $before = Rooms::state();
+        $this->actingAs($f['requester'])->get(route('equipment-reservations.create'))->assertOk();
+        $review = $this->post(route('equipment-reservations.preview'), $f['equipment_input'])
+            ->assertOk()->assertSee($f['equipment_input']['purpose']);
+        $this->assertSame($before, Rooms::state());
+        $data = $review->viewData('preview');
+        $this->assertEquals(5, $data['available_qty']);
+        $this->assertSame('2026-11-27 02:15:00', substr($data['fixed_expiry'], 0, 19));
+        $this->assertSame('2026-11-25 01:00:00', substr($data['pending_reminder_at'], 0, 19));
+        $command = [...$data['input'], ...$data['versions'], 'idempotency_key' => $review->viewData('idempotencyKey')];
+        $response = $this->post(route('equipment-reservations.store'), $command);
+        $group = DB::table('reservation_groups')->sole();
+        $response->assertRedirect(route('reservations.show', $group->id));
+        $this->assertDatabaseHas('reservation_groups', [
+            'id' => $group->id, 'requester_id' => $f['requester']->id, 'requested_qty' => 3, 'decision_state' => 'pending',
+        ]);
+        $item = DB::table('reservation_occurrences')->where('group_id', $group->id)->sole();
+        $this->assertSame('pending', $item->state);
+        $this->assertSame('2026-11-27 03:15:00', substr($item->ends_at, 0, 19));
+        $this->assertDatabaseCount('room_claims', 0);
+        $this->assertDatabaseHas('audit_events', ['event_type' => 'reservation.submitted', 'actor_id' => $f['requester']->id]);
+        $this->assertDatabaseHas('notification_outbox', ['kind' => 'reservation.submitted', 'recipient_id' => $f['requester']->id]);
+        $saved = Rooms::state();
+        $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('reservations.show', $group->id));
+        $this->assertSame($saved, Rooms::state());
+        $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
+        $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])->assertSee('Pending');
+        $this->get(route('reservations.letter', $group->id))->assertOk()->assertSee('Synthetic camera pool')->assertSee('Synthetic Adviser');
+    }
+
+    public function test_guests_and_other_requesters_cannot_obtain_private_equipment_details(): void
+    {
+        $f = Equipment::make();
+        foreach (['availability.equipment', 'equipment-reservations.create'] as $route) {
+            $this->get(route($route))->assertRedirect(route('login'));
+        }
+        foreach (['equipment-reservations.preview', 'equipment-reservations.store'] as $route) {
+            $this->post(route($route), $f['equipment_input'])->assertRedirect(route('login'));
+        }
+        $result = $this->service()->submit($f['requester'], Equipment::command($f));
+        [$other, $membership] = Rooms::additionalRequester($f['reviewer'], $f['affiliation']);
+        $command = Equipment::command([...$f, 'requester' => $other], ['user_affiliation_id' => $membership, 'requested_qty' => '1']);
+        DB::table('users')->where('id', $other->id)->update(['email_verified_at' => null]);
+        $page = $this->actingAs($other->refresh())->get(route('availability.equipment', $f['window']))->assertOk()
+            ->assertDontSee($result['public_reference'])->assertDontSee($f['requester']->email)->assertDontSee($f['equipment_input']['purpose']);
+        $this->assertEquals(2, $page->viewData('interval')['available_qty']);
+        $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('verification.notice'));
+        $this->assertHttpError(403, fn () => $this->service()->submit($other, $command));
+        $this->assertDatabaseCount('reservation_groups', 1);
+        $this->get(route('reservations.index'))->assertOk()->assertDontSee($result['public_reference']);
+        foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $route) {
+            $this->get(route($route, $result['group_id']))->assertNotFound()->assertDontSee($f['equipment_input']['purpose']);
+        }
+    }
+
+    public function test_availability_uses_the_peak_concurrent_quantity_and_half_open_boundaries(): void
+    {
+        $f = Equipment::make();
+        DB::table('resources')->where('id', $f['pool'])->update(['unavailable_on_hand' => 1]);
+        $allocation = ['resource_id' => $f['pool'], 'decision_state' => 'approved', 'requested_qty' => 3];
+        $slot = ['state' => 'approved', 'starts_at' => '2026-11-27 02:15:00.000000', 'ends_at' => '2026-11-27 02:45:00.000000'];
+        Rooms::storedGroup($f, $allocation, $slot);
+        Rooms::storedGroup($f, [...$allocation, 'requested_qty' => 2], [
+            ...$slot, 'starts_at' => $slot['ends_at'], 'ends_at' => '2026-11-27 03:15:00.000000',
+        ]);
+        $this->assertEquals(1, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+        $this->assertEquals(2, $this->service()->availability($f['requester'], [...$f['window'], 'pickup_time' => '10:45'])['available_qty']);
+        $this->assertEquals(4, $this->service()->availability($f['requester'], [
+            ...$f['window'], 'pickup_time' => '11:15', 'due_time' => '11:30',
+        ])['available_qty']);
+        $this->service()->submit($f['requester'], Equipment::command($f, ['requested_qty' => '1']));
+        $this->assertEquals(0, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+        $this->assertHttpError(409, fn () => Equipment::command($f, ['requested_qty' => '1']));
+    }
+
+    public function test_availability_counts_all_1001_overlapping_holds_and_all_1001_open_loans(): void
+    {
+        $f = Equipment::make();
+        Equipment::largeApprovedPool($f);
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:20:00', 'Asia/Manila'));
+        // 5,000 total less 2,001 units still out (one returned) and 2,002 committed for pickup.
+        $current = $this->service()->availability($f['requester'], [...$f['window'], 'pickup_time' => '10:20']);
+        $this->assertEquals(997, $current['available_qty']);
+        $later = $this->service()->availability($f['requester'], [
+            ...$f['window'], 'pickup_date' => '2026-11-30', 'due_date' => '2026-11-30',
+        ]);
+        $this->assertEquals(2999, $later['available_qty']);
+    }
+
+    public function test_pending_expiry_at_the_exact_boundary_restores_capacity_before_cleanup(): void
+    {
+        $f = Equipment::make();
+        Rooms::storedGroup($f, [
+            'resource_id' => $f['pool'], 'requested_qty' => 4, 'fixed_expiry' => '2026-11-27 02:15:00.000000',
+        ], ['starts_at' => '2026-11-27 02:15:00.000000', 'ends_at' => '2026-11-27 03:15:00.000000']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:14:59.999999', 'Asia/Manila'));
+        $this->assertEquals(1, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:15:00', 'Asia/Manila'));
+        $this->assertEquals(5, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+        $this->assertDatabaseHas('reservation_groups', ['decision_state' => 'pending']);
+    }
+
+    public function test_new_submission_expires_an_older_hold_on_its_pool_once(): void
+    {
+        $f = Equipment::make();
+        $older = $this->service()->submit($f['requester'], Equipment::command($f, [
+            'pickup_date' => '2026-11-23', 'due_date' => '2026-11-23',
+        ]));
+        $this->travelTo(CarbonImmutable::parse('2026-11-23 10:15', 'Asia/Manila'));
+        $nextCommand = Equipment::command($f);
+        $this->assertDatabaseHas('reservation_groups', ['id' => $older['group_id'], 'decision_state' => 'pending']);
+        $next = $this->service()->submit($f['requester'], $nextCommand);
+        $this->assertDatabaseHas('reservation_groups', ['id' => $older['group_id'], 'decision_state' => 'expired', 'version' => 1]);
+        $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $older['group_id'], 'state' => 'expired']);
+        $this->assertDatabaseHas('reservation_groups', ['id' => $next['group_id'], 'decision_state' => 'pending']);
+        $this->assertSame(1, DB::table('audit_events')->where('subject_id', $older['group_id'])->where('event_type', 'reservation.expired')->count());
+        $this->assertSame(1, DB::table('notification_outbox')->where('group_id', $older['group_id'])->where('kind', 'reservation.expired')->count());
+        $beforeReplay = Rooms::state();
+        $this->assertTrue($this->service()->submit($f['requester'], $nextCommand)['replayed']);
+        $this->assertSame($beforeReplay, Rooms::state());
+    }
+
+    public function test_physical_outstanding_carries_beyond_due_and_replaces_the_approved_hold(): void
+    {
+        $f = Equipment::make();
+        [, $occurrence] = Rooms::storedGroup($f, [
+            'resource_id' => $f['pool'], 'requested_qty' => 3, 'decision_state' => 'approved',
+        ], ['starts_at' => '2026-11-27 02:00:00.000000', 'ends_at' => '2026-11-27 03:15:00.000000', 'state' => 'approved']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:05:00', 'Asia/Manila'));
+        $loan = DB::table('equipment_loans')->insertGetId([
+            'occurrence_id' => $occurrence, 'released_qty' => 3, 'released_by' => $f['reviewer']->id,
+            'released_at' => '2026-11-27 02:00:00.000000', 'due_at' => '2026-11-27 03:15:00.000000',
+        ]);
+        $this->assertEquals(2, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+        $later = [...$f['window'], 'pickup_date' => '2026-11-30', 'due_date' => '2026-11-30'];
+        $this->assertEquals(2, $this->service()->availability($f['requester'], $later)['available_qty']);
+
+        $receipt = DB::table('command_receipts')->insertGetId([
+            'actor_id' => $f['reviewer']->id, 'operation' => 'custody.receive', 'idempotency_key' => (string) Str::uuid(),
+            'payload_hash' => hash('sha256', 'synthetic receipt'), 'result' => '{}', 'committed_at' => '2026-11-27 02:05:00.000000',
+        ]);
+        DB::table('custody_receipts')->insert([
+            'loan_id' => $loan, 'kind' => 'receipt', 'good_delta' => 1, 'damaged_delta' => 1,
+            'actor_id' => $f['reviewer']->id, 'observed_at' => '2026-11-27 02:05:00.000000',
+            'recorded_at' => '2026-11-27 02:05:00.000000', 'command_id' => $receipt,
+        ]);
+        DB::table('resources')->where('id', $f['pool'])->update(['unavailable_on_hand' => 1]);
+        $this->assertEquals(3, $this->service()->availability($f['requester'], $later)['available_qty']);
+    }
+
+    public function test_exact_filing_deadline_and_calendar_day_three_allow_more_than_72_hours(): void
+    {
+        $f = Equipment::make();
+        $this->travelTo(CarbonImmutable::parse('2026-11-24 17:00:00', 'Asia/Manila'));
+        $input = [...$f['equipment_input'], 'pickup_time' => '08:00', 'due_date' => '2026-11-30', 'due_time' => '17:00'];
+        $data = $this->service()->preview($f['requester'], $input);
+        $this->assertSame('2026-11-24 09:00:00', substr($data['filing_deadline'], 0, 19));
+        $this->assertSame('2026-11-30 09:00:00', substr($data['ends_at'], 0, 19));
+        $command = [...$input, ...$data['versions'], 'idempotency_key' => (string) Str::uuid()];
+        $this->travelTo(CarbonImmutable::parse('2026-11-24 17:00:00.000001', 'Asia/Manila'));
+        $this->expectException(ValidationException::class);
+        $this->service()->submit($f['requester'], $command);
+    }
+
+    #[DataProvider('invalidInputs')]
+    public function test_invalid_request_values_cannot_be_previewed(array $change): void
+    {
+        $f = Equipment::make();
+        $this->expectException(ValidationException::class);
+        $this->service()->preview($f['requester'], [...$f['equipment_input'], ...$change]);
+    }
+
+    public static function invalidInputs(): array
+    {
+        return [
+            'zero units' => [['requested_qty' => '0']],
+            'fractional units' => [['requested_qty' => '1.5']],
+            'pickup before opening' => [['pickup_time' => '07:59']],
+            'pickup at closing' => [['pickup_time' => '17:00', 'due_date' => '2026-11-30']],
+            'due after closing' => [['due_time' => '17:01']],
+            'zero duration' => [['due_time' => '10:15']],
+            'closed Saturday handoff' => [['due_date' => '2026-11-28']],
+            'fourth calendar date' => [['due_date' => '2026-12-01']],
+        ];
+    }
+
+    public function test_pool_and_shared_quota_are_rechecked_from_the_reviewed_command(): void
+    {
+        $f = Equipment::make();
+        $equipment = Equipment::command($f);
+        for ($i = 0; $i < 3; $i++) {
+            Rooms::storedGroup($f);
+        }
+        $before = Rooms::state();
+        $this->assertHttpError(409, fn () => $this->service()->submit($f['requester'], $equipment));
+        $this->assertSame($before, Rooms::state());
+        $this->assertHttpError(404, fn () => Equipment::command($f, ['resource_id' => $f['room']]));
+    }
+
+    public function test_membership_withdrawal_and_pool_revision_invalidate_reviewed_input(): void
+    {
+        $f = Equipment::make();
+        $command = Equipment::command($f);
+        DB::table('resources')->where('id', $f['pool'])->increment('version');
+        $this->assertHttpError(409, fn () => $this->service()->submit($f['requester'], $command));
+        $fresh = Equipment::command($f);
+        DB::table('user_affiliations')->where('id', $f['membership'])->update(['withdrawn_at' => now()->utc()]);
+        $this->assertHttpError(403, fn () => $this->service()->submit($f['requester'], $fresh));
+        $this->assertDatabaseCount('reservation_groups', 0);
+    }
+
+    public function test_reused_key_rejects_changed_quantity_and_a_room_command_and_rechecks_eligibility(): void
+    {
+        $f = Equipment::make();
+        // Use a room date whose filing window is still open on 18 November.
+        $room = Rooms::command($f, ['date' => '2026-11-27']);
+        $command = Equipment::command($f);
+        $this->service()->submit($f['requester'], $command);
+        $before = Rooms::state();
+        $this->assertHttpError(409, fn () => $this->service()->submit($f['requester'], [...$command, 'requested_qty' => '2']));
+        $this->assertHttpError(409, fn () => app(RoomReservationService::class)->submit($f['requester'], [
+            ...$room, 'idempotency_key' => $command['idempotency_key'],
+        ]));
+        DB::table('users')->where('id', $f['requester']->id)->update([
+            'eligibility_state' => 'withdrawn', 'eligibility_confirmed_at' => null, 'eligibility_confirmed_by' => null,
+        ]);
+        $this->assertHttpError(403, fn () => $this->service()->submit($f['requester'], $command));
+        $this->assertSame($before, Rooms::state());
+    }
+
+    public function test_overcommitted_pool_reports_a_weekly_shortage_without_discarding_existing_holds(): void
+    {
+        $f = Equipment::make();
+        $result = $this->service()->submit($f['requester'], Equipment::command($f));
+        DB::table('resources')->where('id', $f['pool'])->update(['unavailable_on_hand' => 4]);
+        $page = $this->actingAs($f['reviewer'])->get(route('availability.equipment', [
+            ...$f['window'], 'week' => '2026-11-23',
+        ]))->assertOk()->assertSee('Stock shortage')->assertDontSee($result['public_reference']);
+        $this->assertEquals(0, $page->viewData('interval')['available_qty']);
+        $this->assertTrue($page->viewData('interval')['shortage']);
+        $week = $page->viewData('week');
+        $this->assertSame('2026-11-23', $week['week_start']);
+        $shortage = collect($week['intervals'])->where('shortage', true)->sole();
+        $this->assertSame('2026-11-27 02:15:00', substr($shortage['starts_at'], 0, 19));
+        $this->assertSame('2026-11-27 03:15:00', substr($shortage['ends_at'], 0, 19));
+        $this->assertDatabaseHas('reservation_groups', ['id' => $result['group_id'], 'requested_qty' => 3, 'decision_state' => 'pending']);
+    }
+
+    public function test_holiday_moves_filing_cutoff_and_a_pool_closure_blocks_the_pickup(): void
+    {
+        $f = Equipment::make();
+        $exception = [
+            'term_id' => $f['term'], 'kind' => 'holiday', 'reason' => 'Synthetic local holiday',
+            'starts_at' => '2026-11-24 16:00:00.000000', 'ends_at' => '2026-11-25 16:00:00.000000',
+        ];
+        DB::table('calendar_exceptions')->insert($exception);
+        $review = $this->service()->preview($f['requester'], $f['equipment_input']);
+        $this->assertSame('2026-11-23 09:00:00', substr($review['filing_deadline'], 0, 19));
+        DB::table('calendar_exceptions')->insert([
+            ...$exception, 'kind' => 'closure', 'resource_id' => $f['pool'],
+            'starts_at' => '2026-11-27 02:00:00.000000', 'ends_at' => '2026-11-27 02:16:00.000000',
+        ]);
+        $this->expectException(ValidationException::class);
+        $this->service()->preview($f['requester'], $f['equipment_input']);
+    }
+
+    public function test_owner_cancellation_restores_the_held_quantity_even_after_membership_withdrawal(): void
+    {
+        $f = Equipment::make();
+        $result = $this->service()->submit($f['requester'], Equipment::command($f));
+        DB::table('user_affiliations')->where('id', $f['membership'])->update(['withdrawn_at' => now()->utc()]);
+        $cancel = ['expected_version' => '0', 'idempotency_key' => (string) Str::uuid(), 'reason' => 'No longer needed.'];
+        $this->actingAs($f['requester'])->post(route('reservations.cancel', $result['group_id']), $cancel)
+            ->assertRedirect(route('reservations.show', $result['group_id']));
+        $this->assertDatabaseHas('reservation_groups', ['id' => $result['group_id'], 'decision_state' => 'cancelled']);
+        $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $result['group_id'], 'state' => 'cancelled']);
+        $this->assertEquals(5, $this->service()->availability($f['requester'], $f['window'])['available_qty']);
+    }
+
+    public function test_room_decision_routes_exclude_equipment_even_when_staff_have_explicit_assignments(): void
+    {
+        $f = Equipment::make();
+        $saved = $this->service()->submit($f['requester'], Equipment::command($f));
+        RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
+        RoomDecisionFixtures::assign($f['reviewer'], $f['pool']);
+        $before = Rooms::state();
+        $this->actingAs($f['reviewer'])->get(route('staff.room-decisions.index'))
+            ->assertOk()->assertDontSee($saved['public_reference']);
+        $this->get(route('staff.room-decisions.show', $saved['group_id']))->assertNotFound();
+        $this->post(route('staff.room-decisions.update', $saved['group_id']), RoomDecisionFixtures::command())->assertNotFound();
+        $this->assertSame($before, Rooms::state());
+    }
+
+    private function service(): EquipmentReservationService
+    {
+        return app(EquipmentReservationService::class);
+    }
+
+    private function assertHttpError(int $status, Closure $operation): void
+    {
+        try {
+            $operation();
+            $this->fail('The equipment operation unexpectedly succeeded.');
+        } catch (HttpExceptionInterface $exception) {
+            $this->assertSame($status, $exception->getStatusCode());
+        }
+    }
+}

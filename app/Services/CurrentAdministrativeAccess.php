@@ -10,11 +10,46 @@ class CurrentAdministrativeAccess
 {
     public function allows(User $actor, string $ability, bool $lock = false): bool
     {
+        if (! in_array($ability, ['eligibility.manage', 'affiliation.manage', 'membership.manage', 'resource.manage'], true)) {
+            return false;
+        }
+
+        return $this->hasCurrentPermission($actor, $ability, $lock);
+    }
+
+    // Staff callers must ALSO check the matching resource assignment.
+    public function hasRoomStaffPermission(User $actor, string $ability, bool $lock = false): bool
+    {
+        if (! in_array($ability, [RoomDecisionAccess::VIEW, RoomDecisionAccess::DECIDE], true)) {
+            return false;
+        }
+
+        return $this->hasCurrentPermission($actor, $ability, $lock);
+    }
+
+    public function hasEquipmentReleasePermission(User $actor, bool $lock = false): bool
+    {
+        return $this->hasEquipmentCustodyPermission($actor, EquipmentDecisionAccess::RELEASE, $lock);
+    }
+
+    public function hasEquipmentCustodyPermission(User $actor, string $ability, bool $lock = false): bool
+    {
+        if (! in_array($ability, [
+            EquipmentDecisionAccess::RELEASE, EquipmentDecisionAccess::NO_SHOW, EquipmentDecisionAccess::RECEIVE,
+            EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::RECONCILE, EquipmentDecisionAccess::CLOSE,
+        ], true)) {
+            return false;
+        }
+
+        return $this->hasCurrentPermission($actor, $ability, $lock);
+    }
+
+    private function hasCurrentPermission(User $actor, string $ability, bool $lock): bool
+    {
         // Mutations supply the already locked actor. Screens also reload identity.
-        $actor = $lock ? $actor : User::query()->whereKey($actor->getKey())->first();
+        $actor = $lock ? $actor : User::query()->where('id', $actor->getRawOriginal('id'))->first();
 
         if ($actor === null || ! $actor->hasVerifiedEmail()
-            || ! in_array($ability, ['eligibility.manage', 'affiliation.manage'], true)
             || config('permission.teams') || config('permission.enable_wildcard_permission')) {
             return false;
         }
@@ -37,7 +72,7 @@ class CurrentAdministrativeAccess
         }
 
         $direct = $this->read(DB::table($tables['model_has_permissions'])
-            ->where($modelKey, $actor->getKey())->where('model_type', $morph)
+            ->where($modelKey, $actor->getRawOriginal('id'))->where('model_type', $morph)
             ->where($permissionKey, $permission->id), $lock)->get(['model_type']);
 
         if ($direct->contains(fn (object $grant): bool => $grant->model_type === $morph)) {
@@ -45,7 +80,7 @@ class CurrentAdministrativeAccess
         }
 
         $roleIds = $this->read(DB::table($tables['model_has_roles'])
-            ->where($modelKey, $actor->getKey())->where('model_type', $morph)
+            ->where($modelKey, $actor->getRawOriginal('id'))->where('model_type', $morph)
             ->orderBy($roleKey), $lock)->get([$roleKey, 'model_type'])
             ->filter(fn (object $grant): bool => $grant->model_type === $morph)
             ->pluck($roleKey)->all();
