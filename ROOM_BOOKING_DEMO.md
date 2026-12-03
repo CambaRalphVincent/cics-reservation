@@ -1,7 +1,7 @@
 # Room booking Increment A — local demonstration
 
 This guide accompanies the 17 November 2026 implementation.
-[README](README.md#room-booking-increment-a--17-november-2026) records the
+The [room booking checkpoint](VERIFICATION_HISTORY.md#room-booking-increment-a--17-november-2026) records the
 owner-supplied passing full SQLite/MySQL regressions, the earlier test-helper
 failure and rerun, and the partial SQLite transcript. The later local demo
 checkpoint below records successful synthetic initialization and bounded browser

@@ -11,7 +11,7 @@ tests remain human-run; an assistant may prepare changes and explain commands.
 Review one loan through an observation, a partial recovery and final receipt.
 Check the independent pool assignments, the receipt linked to each recovery,
 and the closure block while a unit or damage issue remains outstanding.
-[Missing equipment and physical recovery](README.md#missing-equipment-and-physical-recovery)
+[Missing equipment and physical recovery](VERIFICATION_HISTORY.md#missing-equipment-and-physical-recovery)
 
 ## Equipment damage and closure checkpoint
 
@@ -20,7 +20,7 @@ through inspection or repair, one restoration to usable stock, and explicit
 closure after all units and issues are accounted for. The two migrations retain
 existing receipt history. Run the focused SQLite and disposable MySQL checks
 before rehearsing the two-account browser flow.
-[Walkthrough, permissions and verification](README.md#damage-resolution-and-loan-closure)
+[Walkthrough, permissions and verification](VERIFICATION_HISTORY.md#damage-resolution-and-loan-closure)
 
 ## Equipment return checkpoint
 
@@ -29,7 +29,7 @@ checkpoint `0fcafed`. Review the two-good, one-damaged receipt scenario,
 the independent receive permission, the loan balance, and the links between a
 damaged receipt, its condition issue and the inventory event. Run the focused
 SQLite and MySQL profiles sequentially on disposable data before the local demo.
-[US-15 walkthrough and focused checks](README.md#physical-equipment-returns-us-15)
+[US-15 walkthrough and focused checks](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
 
 ## Equipment no-show checkpoint
 
@@ -39,7 +39,7 @@ independent pool assignment, and the shared locks that make release and
 no-show mutually exclusive. Recording a no-show releases any remaining hold
 at that instant. The owner committed AC3 at `f413b5f` and verified the staff
 and borrower views on local MySQL on November 26. US-15 covers full and
-partial returns. [US-14 AC3 walkthrough and checks](README.md#uncollected-equipment-pickups-us-14-ac3)
+partial returns. [US-14 AC3 walkthrough and checks](VERIFICATION_HISTORY.md#uncollected-equipment-pickups-us-14-ac3)
 
 ## Equipment release checkpoint
 
@@ -49,7 +49,7 @@ approved occurrence on the existing D15 loan schema. Review the separation of
 view and release assignments, the exclusive pickup cutoff, and the loan,
 audit and retry receipt committed under the pool lock. The requester retains
 the approved decision and can see the actual handover. See the
-[release walkthrough and focused checks](README.md#equipment-release-at-pickup-us-14).
+[release walkthrough and focused checks](VERIFICATION_HISTORY.md#equipment-release-at-pickup-us-14).
 
 The owner committed physical release locally at `d6e81c0`. On November 23 the
 custodian and borrower verified the three-unit release in an isolated SQLite
@@ -65,7 +65,7 @@ US-12 adds the staff decision path for a single equipment occurrence. Review
 the assignment checks, the stock recheck under the pool lock and the transaction
 that writes the outcome, history, notification and command receipt. The next
 batches cover physical release and return. See the
-[staff demo and focused checks](README.md#equipment-approval-and-rejection-us-12).
+[staff demo and focused checks](VERIFICATION_HISTORY.md#equipment-approval-and-rejection-us-12).
 
 The owner committed the reviewed implementation locally at `93cbd5d`.
 The November 20 walkthrough verified approval and rejection using separate
@@ -80,7 +80,7 @@ is US-14 physical release. [November 20 US-12 checkpoint](../DOCUMENTS.md#equipm
 The equipment request branch starts at the room decision checkpoint
 `2631440ef348bb0eeb6b1b76bc0310d3722f6b93`. It adds pooled availability,
 single-occurrence Pending submission and the D15/D16 storage used to account for
-outstanding units. Follow the [equipment walkthrough](README.md#equipment-borrowing-for-the-november-27-demo)
+outstanding units. Follow the [equipment walkthrough](VERIFICATION_HISTORY.md#equipment-borrowing-for-the-november-27-demo)
 for the owner-run tests, local setup and November 24 filing cutoff.
 
 The owner confirmed equipment implementation `aee9281` and the clean A4 print
@@ -93,7 +93,7 @@ approval, release and return were still open at that checkpoint. [19 November eq
 Single-occurrence room approval and rejection was implemented on
 `feature/room-booking-increment-b`, branched from the owner-confirmed clean
 Increment A checkpoint `e8e804c1636c6cd83979bfca5d2e4c9c1dfd43ef`.
-See the [decision workflow](README.md#increment-b-room-approval-and-rejection)
+See the [decision workflow](VERIFICATION_HISTORY.md#increment-b-room-approval-and-rejection)
 for the agreed paper rule, independent room assignments and owner-run verification.
 The owner confirmed clean implementation commit `0d96b521e9a69ab02a0c5ad9481568ddd42ff96d`.
 The focused and full SQLite/MySQL results and the separate-account local
@@ -109,7 +109,7 @@ Room booking Increment A is implemented on the owner-created
 `adb487f12f864ba12f9677eb274ad95109481f18`. It includes additive booking storage,
 single-occurrence requester screens and focused tests. Owner-supplied full
 regressions report 617 passed / 45 skipped on SQLite and 662 passed on MySQL,
-both exit 0. README preserves the initial MySQL test-helper failure, passing
+both exit 0. The [verification history](VERIFICATION_HISTORY.md#room-booking-increment-a--17-november-2026) preserves the initial MySQL test-helper failure, passing
 rerun and the incomplete full SQLite transcript. The owner confirmed reviewed
 implementation commit `b6de7cc76c06e349e8994ccc89e7fe01cdb469c9` and clean status.
 The [17 November SDLC checkpoint](../DOCUMENTS.md#room-booking-increment-a-documentation-checkpoint-on-17-november-2026)
@@ -130,24 +130,24 @@ Preserve existing D03 records and evidence; the dated history below is unchanged
 The leader is completing the shared foundation before distributing application
 work. D02 affiliation catalog administration and its additive revision migration
 have historical owner-supplied passing focused and full SQLite/MySQL results.
-The later P2 test-mail isolation fix also passed focused/full runs; README
-records both checkpoints and their distinct SQLite transcript limits. C01
+The later P2 test-mail isolation fix also passed focused/full runs. The
+[verification history](VERIFICATION_HISTORY.md#p2-test-mail-isolation) records both checkpoints and their distinct SQLite transcript limits. C01
 eligibility administration and D05 staff scope storage record earlier
 implementation and schema checkpoints. D03 membership administration,
 including its screens and focused tests, is implemented on
 `feature/d03-membership-administration` from owner-confirmed clean baseline
 `cb47c9f17583d86b7dc4cf11ea8d0ffd2e55e517`. Its owner-supplied focused and full
-SQLite/MySQL results pass; README records the omitted SQLite full-run opening
+SQLite/MySQL results pass. The [membership checkpoint](VERIFICATION_HISTORY.md#d03-membership-administration) records the omitted SQLite full-run opening
 and the absence of execution-time source identification. The owner confirmed
 implementation commit `80703b00f15694eb13aa045a66e7566cf9b05569` and clean status
 after the staged review. The
 [14 November SDLC checkpoint](../DOCUMENTS.md#d03-membership-documentation-checkpoint-on-14-november-2026)
 records Development and Verification v1.9 and preserves earlier documents and
 test evidence. D03 publication and merge remain unconfirmed.
-Role/scope administration, reservation integration and browser acceptance
-remain pending. Earlier Windows view-cache failures remain recorded in README;
-this does not mean reservation, approval, custody, or authorization workflows
-are ready. Read the current README before planning against a component.
+At that checkpoint, role/scope administration, reservation integration and browser acceptance
+were pending. The [verification history](VERIFICATION_HISTORY.md) records the Windows view-cache failures.
+Reservation, approval, custody and authorization each require their own verification.
+Use the [README](README.md) for current workflows before planning against a component.
 
 Agree on a small task with the leader before editing. Record the following in
 the team's task discussion or pull request:
@@ -182,7 +182,7 @@ account; do not change sharing to public to work around access problems.
 
 The leader's workspace also contains `DOCUMENTS.md` and numbered SDLC folders
 beside the application directory. They are outside this application repository
-and are not included when cloning it. Historical README links beginning with
+and are not included when cloning it. Links in [verification history](VERIFICATION_HISTORY.md) beginning with
 `../` refer to that enclosing workspace. A missing sibling file in a teammate's
 clone is an access/layout issue, not evidence that the design was removed.
 Ask the leader for the current document or the matching item in the shared
@@ -297,8 +297,8 @@ do not label every new class as third-party reuse.
 
 Use [TESTING.md](TESTING.md) to choose and run the required checks manually.
 State **Passed**, **Failed**, or **Not run** truthfully. Include the exact command,
-profile, result totals, and the tested revision when available. Historical
-README results are evidence for their recorded checkpoint, not for a new change.
+profile, result totals, and the tested revision when available. Each result in the
+[verification history](VERIFICATION_HISTORY.md) applies to its recorded checkpoint.
 Documentation-only changes need link/content review; they do not require
 rerunning database suites unless they change executable behavior or expose a
 specific unresolved concern.
