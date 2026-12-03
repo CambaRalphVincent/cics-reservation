@@ -20,6 +20,8 @@ class EquipmentDecisionAccess
 
     public const CLOSE = 'equipment.close-assigned';
 
+    public const OVERDUE = 'overdue.view-assigned';
+
     public function __construct(private CurrentAdministrativeAccess $permissions) {}
 
     // A null query means there is no current private-detail permission.
@@ -70,6 +72,15 @@ class EquipmentDecisionAccess
     public function closablePools(User $actor): ?Builder
     {
         return $this->custodyPools($actor, self::CLOSE);
+    }
+
+    public function overduePools(User $actor): ?Builder
+    {
+        if (! $this->permissions->canViewOverdueEquipment($actor)) {
+            return null;
+        }
+
+        return $this->scopes($actor, self::OVERDUE)->select('staff_scopes.resource_id');
     }
 
     private function custodyPools(User $actor, string $ability, ?string $alsoRequired = null): ?Builder

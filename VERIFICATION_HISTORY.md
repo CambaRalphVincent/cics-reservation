@@ -10,10 +10,23 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Overdue equipment list (US-17)
+
+On 3 December 2026 the owner ran the [overdue-list feature tests](tests/Feature/Reservations/EquipmentOverdueTest.php) against in-memory SQLite and disposable MySQL. Both initial runs stopped at the first dashboard request with HTTP 500. The overdue permission check omitted the shared helper's required lock argument. Passing `lock: false` selects the read-only check and reloads the actor's permissions.
+
+| Profile after the fix | Tests passed | Assertions | Duration |
+|---|---:|---:|---:|
+| SQLite | 5 | 95 | 0.87 s |
+| MySQL | 5 | 95 | 4.14 s |
+
+The reruns verified the exact due-time boundary, the physical balance after returns and missing-unit recovery, and a linked correction counted once. They also verified that revoking a grant or pool assignment restricts access and that loans with identical due times can be paged in both directions without omissions or duplicates.
+
+The owner then ran all 12 test classes in `tests/Feature/Reservations`, covering both room and equipment workflows. SQLite passed 206 tests (1,564 assertions) in 13.21 s. Disposable MySQL passed the same 206 tests (1,564 assertions) in 93.94 s.
 
 ## Equipment borrowing for the November 27 demo
 

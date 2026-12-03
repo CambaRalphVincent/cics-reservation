@@ -54,7 +54,7 @@ abstract class ReservationFormController extends Controller
         return is_string($id) && preg_match('/\A[1-9][0-9]{0,19}\z/', $id) === 1;
     }
 
-    protected function cursor(Request $request, string $name = 'cursor'): ?Cursor
+    protected function cursor(Request $request, string $name = 'cursor', bool $withDueAt = false): ?Cursor
     {
         $value = $request->query($name);
         if ($value === null) {
@@ -62,11 +62,20 @@ abstract class ReservationFormController extends Controller
         }
         abort_unless(is_string($value) && strlen($value) <= 512, 422);
         $decoded = json_decode(base64_decode(strtr($value, '-_', '+/'), true) ?: '', true);
-        abort_unless(is_array($decoded) && count($decoded) === 2 && isset($decoded['id'], $decoded['_pointsToNextItems'])
+        abort_unless(is_array($decoded) && count($decoded) === ($withDueAt ? 3 : 2) && isset($decoded['id'], $decoded['_pointsToNextItems'])
             && (is_string($decoded['id']) || is_int($decoded['id']))
             && preg_match('/\A[1-9][0-9]{0,19}\z/', (string) $decoded['id']) === 1
             && is_bool($decoded['_pointsToNextItems']), 422);
 
-        return new Cursor(['id' => $decoded['id']], $decoded['_pointsToNextItems']);
+        $parameters = ['id' => $decoded['id']];
+        if ($withDueAt) {
+            $dueAt = $decoded['due_at'] ?? null;
+            abort_unless(is_string($dueAt)
+                && preg_match('/\A(\d{4})-(\d{2})-(\d{2}) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?\z/', $dueAt, $date) === 1
+                && checkdate((int) $date[2], (int) $date[3], (int) $date[1]), 422);
+            $parameters['due_at'] = $dueAt;
+        }
+
+        return new Cursor($parameters, $decoded['_pointsToNextItems']);
     }
 }

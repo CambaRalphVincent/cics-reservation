@@ -5,6 +5,7 @@ use App\Http\Controllers\EligibilityController;
 use App\Http\Controllers\EquipmentDecisionController;
 use App\Http\Controllers\EquipmentLoanResolutionController;
 use App\Http\Controllers\EquipmentMissingController;
+use App\Http\Controllers\EquipmentOverdueController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\EquipmentReturnController;
@@ -133,6 +134,9 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->nam
     Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-release-write')->name('store');
 });
+
+Route::get('staff/equipment-overdue', EquipmentOverdueController::class)
+    ->middleware(['auth', 'verified', 'throttle:equipment-return-read'])->name('staff.equipment-overdue.index');
 
 Route::middleware(['auth', 'verified'])->prefix('staff/equipment-no-shows')->name('staff.equipment-no-shows.')->group(function () {
     Route::get('/', [EquipmentReleaseController::class, 'index'])->middleware('throttle:equipment-release-read')->name('index');
