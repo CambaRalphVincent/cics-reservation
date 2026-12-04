@@ -177,6 +177,113 @@ class RoomReservationOutboxTest extends TestCase
         $this->assertCount(1, $transport->messages());
     }
 
+    public static function finalReturnConditions(): array
+    {
+        return [
+            'all units good' => [3, 0, 'equipment.final-receipt', 'Returned'],
+            'final receipt includes damage' => [2, 1, 'equipment.final-receipt-review-needed', 'Received / review needed'],
+        ];
+    }
+
+    #[DataProvider('finalReturnConditions')]
+    public function test_replaying_a_final_return_sends_one_saved_outcome_to_the_borrower(int $good, int $damaged, string $kind, string $status): void
+    {
+        $fixture = EquipmentBookingFixtures::releasedForReturn();
+        $service = app(EquipmentReservationService::class);
+        $outbox = app(RoomReservationOutbox::class);
+        $transport = $this->transport();
+        $this->assertSame(3, $outbox->deliver(equipment: true)['sent']);
+        $transport->flush();
+
+        $actor = $fixture['receiver'];
+        $occurrence = $fixture['occurrence'];
+        $input = ['good_qty' => $good, 'damaged_qty' => $damaged, 'condition_notes' => 'Synthetic final desk inspection.'];
+        $command = EquipmentBookingFixtures::reviewedCustodyCommand($service->previewReturn($actor, $occurrence, $input));
+        $this->assertDatabaseMissing('notification_outbox', ['delivery_state' => 'pending']);
+        $result = $service->receive($actor, $occurrence, $command);
+        $this->assertFalse($result['replayed']);
+        $this->assertSame(0, $result['outstanding_after']);
+        $notice = DB::table('notification_outbox')->where('delivery_state', 'pending')->sole();
+        $this->assertSame($kind, $notice->kind);
+        $this->assertEquals($occurrence, $notice->occurrence_id);
+        $this->assertEquals($fixture['requester']->id, $notice->recipient_id);
+        $this->assertDatabaseHas('audit_events', ['id' => $notice->audit_event_id,
+            'event_type' => 'equipment.returned', 'subject_id' => $fixture['group']]);
+
+        $this->assertTrue($service->receive($actor, $occurrence, $command)['replayed']);
+        $this->assertSame($notice->id, DB::table('notification_outbox')->where('delivery_state', 'pending')->soleValue('id'));
+        $this->assertDatabaseCount('custody_receipts', 1);
+        $this->assertDatabaseHas('equipment_loans', ['id' => $fixture['loan'], 'closed_at' => null]);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver(equipment: true)['sent']);
+        $this->assertSame(0, $outbox->deliver(equipment: true)['sent']);
+        $mail = $transport->messages()->sole()->getOriginalMessage();
+        $this->assertSame([$fixture['requester']->email], array_map(fn ($address) => $address->getAddress(), $mail->getTo()));
+        $this->assertStringContainsString($fixture['reference'], $mail->getTextBody());
+        $this->assertStringContainsString('recorded status: '.$status.'.', $mail->getTextBody());
+        $this->assertStringNotContainsString($input['condition_notes'], $mail->getTextBody());
+    }
+
+    public static function finalReturnRepairTiming(): array
+    {
+        return [
+            'repair before final receipt' => [true, 'Returned'],
+            'repair after final receipt and before delivery' => [false, 'Received / review needed'],
+        ];
+    }
+
+    #[DataProvider('finalReturnRepairTiming')]
+    public function test_final_return_notice_uses_the_earlier_damage_state_at_receipt_time(bool $repairBeforeReceipt, string $status): void
+    {
+        try {
+            $this->assertFinalReceiptStatusAfterRepair($repairBeforeReceipt, $status);
+        } finally {
+            // A committed repair protects the restoration ledger from migration rollback.
+            // Rebuild the disposable schema before DatabaseMigrations tears it down.
+            $this->refreshTestDatabase();
+        }
+    }
+
+    private function assertFinalReceiptStatusAfterRepair(bool $repairBeforeReceipt, string $status): void
+    {
+        $fixture = EquipmentBookingFixtures::damagedForInspection(0, 1);
+        $service = app(EquipmentReservationService::class);
+        $outbox = app(RoomReservationOutbox::class);
+        $transport = $this->transport();
+        $this->assertSame(4, $outbox->deliver(equipment: true)['sent']);
+        $transport->flush();
+
+        $actor = $fixture['receiver'];
+        $occurrence = $fixture['occurrence'];
+        $repair = function () use ($service, $actor, $occurrence, $fixture): void {
+            $preview = $service->previewRepair($actor, $occurrence, [
+                'issue_id' => $fixture['issue'], 'quantity' => '1', 'action' => 'repair',
+                'reason' => 'Synthetic inspection passed.', 'evidence_ref' => 'Private workshop ticket 19',
+            ]);
+            $result = $service->repair($actor, $occurrence, EquipmentBookingFixtures::reviewedCustodyCommand($preview));
+            $this->assertSame(0, $result['remaining_issue_qty']);
+        };
+
+        if ($repairBeforeReceipt) {
+            $repair();
+        }
+        $this->travel(1)->minutes();
+        EquipmentBookingFixtures::recordReturn($fixture, 2, 0);
+        if (! $repairBeforeReceipt) {
+            $this->travel(1)->minutes();
+            $repair();
+        }
+
+        $this->assertSame(0, $service->previewClosure($actor, $occurrence, [])['outstanding_qty']);
+        $this->assertDatabaseHas('equipment_loans', ['id' => $fixture['loan'], 'closed_at' => null]);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver(equipment: true)['sent']);
+        $mail = $transport->messages()->sole()->getOriginalMessage();
+        $this->assertSame($fixture['requester']->email, $mail->getTo()[0]->getAddress());
+        $this->assertStringContainsString('recorded status: '.$status.'.', $mail->getTextBody());
+        $this->assertStringNotContainsString('Private workshop ticket 19', $mail->getTextBody());
+    }
+
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void
     {
         $fixture = RoomBookingFixtures::make();

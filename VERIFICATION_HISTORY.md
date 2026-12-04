@@ -10,10 +10,20 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment final return notification (US-19)
+
+On 4 December 2026 the first focused run on each profile reported three passes, one failure, one pending case and 53 assertions. Both final receipt replay cases and the older damaged receipt closure check passed. In the repair-before-final-receipt case, test teardown tried to roll back a migration after a repair had committed an inventory restoration. The ledger guard refused the rollback. Both runs stopped before the repair-after-final-receipt case.
+
+The repair timing test now rebuilds its disposable schema after each scenario, including when an assertion fails, before Laravel runs migration teardown. The owner reran the five focused cases on both profiles. In-memory SQLite passed all five (63 assertions) in 1.16 s. Disposable MySQL passed all five (63 assertions) in 22.04 s.
+
+Replaying either final receipt left one queued notice, and processing the queue twice delivered one message to the borrower through the test mail transport. Repairing earlier damage before the final receipt produced **Returned**. Repairing it after the final receipt but before delivery preserved **Received / review needed** in the email. [Final receipt tests](tests/Feature/Reservations/RoomReservationOutboxTest.php)
+
+The owner then ran the five related test classes covering notifications, equipment returns, missing equipment recovery and loan closure. SQLite passed 54 tests (624 assertions) in 5.97 s and skipped three MySQL-specific cases. MySQL passed all 57 tests (643 assertions) in 112.83 s, including the checks for large receipt IDs, over-returning from an older transaction snapshot, and waiting for the pool lock before changing availability.
 
 ## Equipment partial return notification (US-19)
 

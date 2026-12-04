@@ -111,9 +111,11 @@ class EquipmentLoanResolutionTransactionTest extends TestCase
     {
         $f = Equipment::releasedForReturn();
         Assignments::assign($f['receiver'], $f['pool'], ['equipment.close-assigned']);
-        Equipment::recordReturn($f, 3, 0);
-        // Reproduce an existing receipt from before damage tracking.
-        DB::table('custody_receipts')->where('loan_id', $f['loan'])->update(['good_delta' => 2, 'damaged_delta' => 1]);
+        Equipment::recordReturn($f, 2, 0);
+        // Reproduce an earlier partial receipt from before damage tracking.
+        DB::table('custody_receipts')->where('loan_id', $f['loan'])->update(['good_delta' => 1, 'damaged_delta' => 1]);
+        Equipment::recordReturn($f, 1, 0);
+        $this->assertDatabaseHas('notification_outbox', ['occurrence_id' => $f['occurrence'], 'kind' => 'equipment.final-receipt-review-needed']);
         $this->assertConflict(fn () => app(EquipmentReservationService::class)->previewClosure($f['receiver'], $f['occurrence'], []));
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_at' => null]);
     }
