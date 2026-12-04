@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Tests\Support\EquipmentBookingFixtures as Equipment;
 use Tests\Support\RoomBookingFixtures as Rooms;
@@ -26,6 +27,30 @@ class EquipmentReservationTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-18 09:00', 'Asia/Manila'));
+    }
+
+    public function test_dashboard_groups_actions_by_current_authority(): void
+    {
+        $f = Equipment::make();
+        $dashboard = route('dashboard');
+        $this->actingAs($f['requester'])->get($dashboard)->assertOk()
+            ->assertSeeText('Your reservations')->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'))
+            ->assertDontSeeText('Request review')->assertDontSeeText('Equipment custody')->assertDontSeeText('Administration');
+
+        RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
+        $this->actingAs($f['reviewer'])->get($dashboard)->assertOk()
+            ->assertSeeText('Request review')->assertSee(route('staff.room-decisions.index'))
+            ->assertDontSeeText('Equipment custody')->assertDontSee(route('staff.equipment-returns.index'));
+
+        RoomDecisionFixtures::assign($f['reviewer'], $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
+        $this->get($dashboard)->assertOk()->assertSeeText('Request review')->assertSeeText('Equipment custody')
+            ->assertSee(route('staff.equipment-returns.index'))->assertDontSee(route('staff.equipment-releases.index'))
+            ->assertDontSeeText('Administration');
+
+        $f['requester']->givePermissionTo(Permission::findOrCreate('resource.manage', 'web'));
+        $this->actingAs($f['requester'])->get($dashboard)->assertOk()
+            ->assertSeeText('Your reservations')->assertSeeText('Administration')->assertSee(route('rooms.index'))
+            ->assertDontSee(route('eligibility.index'))->assertDontSeeText('Request review')->assertDontSeeText('Equipment custody');
     }
 
     public function test_borrower_can_preview_submit_and_open_their_saved_equipment_request(): void
@@ -58,7 +83,8 @@ class EquipmentReservationTest extends TestCase
         $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('reservations.show', $group->id));
         $this->assertSame($saved, Rooms::state());
         $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
-        $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])->assertSee('Pending');
+        $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])
+            ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertSeeTextInOrder(['Loan status', 'Not checked out']);
         $this->get(route('reservations.letter', $group->id))->assertOk()->assertSee('Synthetic camera pool')->assertSee('Synthetic Adviser');
     }
 

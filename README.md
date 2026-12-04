@@ -20,11 +20,13 @@ php artisan serve --host=127.0.0.1
 
 Open `/login` at the address Artisan prints. A styled sign-in form confirms the server and frontend assets are available. Keep the terminal open during the demo and press **Ctrl+C** to stop it.
 
+On the dashboard, **Your reservations** links to availability and your requests. Assigned staff also see sections for request review, equipment custody, or administration. Open a request in **My reservations** to see its **Reservation status**, **Loan status** for equipment, and **Email delivery**. An approved request can still have an email queued for sending.
+
 ## Room booking
 
 Use a verified, eligible requester with a confirmed membership in an active affiliation. Use a second browser session for the staff reviewer assigned to the room.
 
-1. From the requester dashboard, open **View room availability**, choose a bookable time, preview the request, and submit it. **My reservations** shows the reference, Pending status, and printable letter.
+1. From the requester dashboard, open **View room availability**, choose a bookable time, preview the request, and submit it. **My reservations** shows the reference. Open the request to see **Pending approval** and the printable letter.
 2. As the reviewer, open **Review assigned room requests**. Match the reference to the signed paper before approving. If rejecting, enter the reason for the requester.
 3. Refresh **My reservations** as the requester. Check the decision and the reviewer in the history. Open **View printable letter** to see the submitted room and schedule.
 

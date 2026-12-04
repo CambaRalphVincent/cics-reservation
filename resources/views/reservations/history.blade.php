@@ -1,10 +1,21 @@
-<section class="border-t pt-5">
-    <h3 class="font-semibold">{{ __('History') }}</h3>
+<section @class(['border-t pt-5' => ! ($requesterHistory ?? false)]) aria-labelledby="reservation-history">
+    @if ($requesterHistory ?? false)
+        <h2 id="reservation-history" class="text-lg font-semibold text-gray-900">{{ __('History') }}</h2>
+    @else
+        <h3 id="reservation-history" class="font-semibold">{{ __('History') }}</h3>
+    @endif
     <ul class="divide-y">
         @forelse ($history as $event)
             <li class="py-3 text-sm">
-                <span>{{ \Carbon\CarbonImmutable::parse($event->recorded_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}
-                    · {{ $event->event_type }}
+                @if ($requesterHistory ?? false)
+                    <p class="font-semibold text-gray-900">{{ \App\Services\RoomReservationHistory::requesterLabel($event->event_type) }}</p>
+                @endif
+                <span class="text-gray-600">{{ \Carbon\CarbonImmutable::parse($event->recorded_at, 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i:s') }}
+                    @if ($requesterHistory ?? false)
+                        {{ __('Manila') }}
+                    @else
+                        · {{ $event->event_type }}
+                    @endif
                     · {{ $event->decision_actor_name ?? $event->actor_name ?? ($event->actor_id === null ? __('System') : __('Account #:id', ['id' => $event->actor_id])) }}
                 </span>
                 @if (in_array($event->event_type, ['equipment.returned', 'equipment.missing-recovered'], true) && isset($event->receipt_good, $event->receipt_damaged))

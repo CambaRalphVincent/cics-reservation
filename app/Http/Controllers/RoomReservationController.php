@@ -182,7 +182,7 @@ class RoomReservationController extends ReservationFormController
                     'after->outstanding_after as outstanding_after', 'after->reopened as reopened')
                 ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'notifications' => DB::table('notification_outbox')->where('group_id', $record->id)
-                ->where('recipient_id', $request->user()->getKey())->orderBy('id')->limit(20)->get(['kind', 'delivery_state', 'due_at']),
+                ->where('recipient_id', $request->user()->getKey())->orderByDesc('id')->limit(20)->get(['kind', 'delivery_state']),
         ];
     }
 }

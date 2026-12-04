@@ -8,12 +8,36 @@ For current instructions, use the [application README](README.md), [Windows quic
 
 | Topic | Records |
 |---|---|
+| Localhost demo | [Dashboard and requester statuses](#localhost-dashboard-and-requester-statuses) |
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
 | Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) / [Closed email (US-19)](#equipment-loan-closure-notification-us-19) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Localhost dashboard and requester statuses
+
+On 4 December 2026 the owner ran six reservation feature test classes covering the dashboard and requester detail page.
+
+| Profile | Passed | Assertions | Duration |
+|---|---:|---:|---:|
+| In-memory SQLite | 126 | 882 | 9.14 s |
+| Disposable MySQL | 126 | 882 | 20.59 s |
+
+The tests checked dashboard links against the signed-in account's current permissions and assignments. They covered the reservation decision, the balance after a closed loan reopens, and the requester's 20 most recent email notices in newest-first order. Staff delivery diagnostics stayed private. [Dashboard coverage](tests/Feature/Reservations/EquipmentReservationTest.php) · [Requester email coverage](tests/Feature/Reservations/RoomReservationTest.php) · [Reopened loan coverage](tests/Feature/Reservations/EquipmentReceiptCorrectionTest.php)
+
+### Borrower and custodian rehearsal on 4 December 2026
+
+The two accounts followed one approved loan for three Rehearsal Laptops on localhost. Times below are in Manila.
+
+| Time | Custodian action | Browser observation |
+|---|---|---|
+| 16:01:51 | Received one laptop in good condition. | The borrower saw an open loan, one of three received, two outstanding, and **Partial return recorded** queued for sending. |
+| 16:04:12 | Received the remaining two laptops in good condition. | Both accounts showed zero outstanding and an open loan. The borrower's reservation remained **Approved**, and **Final return recorded** appeared above the partial-return notice, queued for sending. |
+| 16:05:06 | Explicitly closed the loan. | The custodian saw **Closed**, zero outstanding, and zero unresolved condition issues. |
+
+After refreshing the reservation, the borrower saw **Approved** and a **Closed** loan with all three laptops returned in good condition and zero outstanding. The history attributed **Loan closed** to Rehearsal Custodian at 16:05:06 Manila. The newest entry under **Email delivery** was **Loan closed**, marked **Queued for sending**.
 
 ## Equipment loan closure notification (US-19)
 

@@ -46,7 +46,7 @@ class EquipmentMissingTest extends TestCase
         $issueId = (string) DB::table('condition_issues')->soleValue('id');
         $this->get(route($recover.'index'))->assertOk()->assertSee($f['reference'])->assertSee(route($recover.'show', $occurrence));
         $this->actingAs($f['requester'])->get($request)->assertOk()->assertSee('Approved')
-            ->assertSee('equipment.missing-observed')->assertSee($f['receiver']->name)->assertSee($input['reason'])
+            ->assertSeeText('Missing equipment reported')->assertSee($f['receiver']->name)->assertSee($input['reason'])
             ->assertDontSee($input['evidence_ref'])->assertSeeTextInOrder(['Outstanding quantity', '1'])
             ->assertSeeTextInOrder(['Reported missing', '1']);
 
@@ -60,8 +60,8 @@ class EquipmentMissingTest extends TestCase
         $this->post(route($recover.'store', $occurrence), $confirm)->assertRedirect();
         $this->get(route($recover.'index'))->assertOk()->assertDontSee($f['reference']);
         $this->get(route($missing.'index'))->assertOk()->assertDontSee($f['reference']);
-        $this->actingAs($f['requester'])->get($request)->assertOk()->assertSee('equipment.missing-observed')
-            ->assertSee('equipment.missing-recovered')->assertSee($recovery['condition_notes'])->assertSee('Open')
+        $this->actingAs($f['requester'])->get($request)->assertOk()->assertSeeText('Missing equipment reported')
+            ->assertSeeText('Missing equipment recovered')->assertSee($recovery['condition_notes'])->assertSee('Open')
             ->assertDontSee($input['evidence_ref'])->assertDontSee($recovery['evidence_ref'])
             ->assertSeeTextInOrder(['Returned in good condition', '3'])->assertSeeTextInOrder(['Outstanding quantity', '0'])
             ->assertSeeTextInOrder(['Reported missing', '0']);
