@@ -46,6 +46,8 @@ If an approved pickup window closes before handover, open **Review closed pickup
 
 Open **Receive assigned equipment returns** and record the units physically received in good or damaged condition. When the first units come back and others are still outstanding, the borrower gets one **Partial receipt** status email through the equipment notification processor. Further receipts reduce the outstanding count. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
 
+When the last outstanding unit is received, the app queues one **Returned** notice if all damage is resolved, or **Received / review needed** if any damage still needs attention. The email reflects the whole loan at the time of that receipt. The custodian closes the loan separately.
+
 ### Correcting a good-return overcount (US-18)
 
 Under **Correct equipment receipts**, select the original return and enter how many units were actually received in good condition. Include a reason the borrower can read and a staff evidence reference. For example, correcting three good units to two adds one unit to the outstanding balance and reopens a closed loan. The borrower’s history shows both the original return and the correction. This workflow covers the good units on ordinary returns, including returns that also recorded damage.

@@ -15,6 +15,16 @@ class RoomReservationOutbox
 {
     public const PARTIAL_RECEIPT = 'equipment.partial-receipt';
 
+    private const FINAL_RECEIPT = 'equipment.final-receipt';
+
+    private const FINAL_RECEIPT_REVIEW = 'equipment.final-receipt-review-needed';
+
+    private const RECEIPT_STATUSES = [
+        self::PARTIAL_RECEIPT => 'Partial receipt',
+        self::FINAL_RECEIPT => 'Returned',
+        self::FINAL_RECEIPT_REVIEW => 'Received / review needed',
+    ];
+
     private const MAX_ATTEMPTS = 5;
 
     private const LEASE_MINUTES = 5;
@@ -26,7 +36,7 @@ class RoomReservationOutbox
         'reservation.cancelled' => 'Cancelled',
         'reservation.expired' => 'Expired',
         'equipment.released' => 'Checked out',
-        self::PARTIAL_RECEIPT => 'Partial receipt',
+        ...self::RECEIPT_STATUSES,
     ];
 
     public static function startsPartialReceipt(array $receipt): bool
@@ -34,6 +44,26 @@ class RoomReservationOutbox
         return isset($receipt['released_qty'], $receipt['outstanding_before'], $receipt['outstanding_after'])
             && $receipt['outstanding_before'] === $receipt['released_qty']
             && $receipt['outstanding_after'] > 0 && $receipt['outstanding_after'] < $receipt['outstanding_before'];
+    }
+
+    public static function receiptNoticeKind(array $receipt): ?string
+    {
+        if (self::startsPartialReceipt($receipt)) {
+            return self::PARTIAL_RECEIPT;
+        }
+        $before = $receipt['outstanding_before'] ?? null;
+        $released = $receipt['released_qty'] ?? null;
+        if (($receipt['outstanding_after'] ?? null) !== 0 || ! is_int($before) || ! is_int($released)
+            || $before < 1 || $before > $released) {
+            return null;
+        }
+
+        // Only a final receipt that recorded a condition assessment can authorize a final notice.
+        return match ($receipt['damage_review_needed'] ?? null) {
+            false => self::FINAL_RECEIPT,
+            true => self::FINAL_RECEIPT_REVIEW,
+            default => null,
+        };
     }
 
     /** @return array{sent: int, failed: int, suppressed: int, skipped: int} */
@@ -163,7 +193,7 @@ class RoomReservationOutbox
 
     private function matchesAudit(object $notice, object $audit): bool
     {
-        if ($notice->kind !== self::PARTIAL_RECEIPT) {
+        if (! isset(self::RECEIPT_STATUSES[$notice->kind])) {
             return $audit->event_type === $notice->kind;
         }
 
@@ -174,7 +204,7 @@ class RoomReservationOutbox
         $receipt = json_decode((string) $audit->after, true);
 
         return is_array($receipt) && ($receipt['occurrence_id'] ?? null) === (string) $notice->occurrence_id
-            && self::startsPartialReceipt($receipt);
+            && self::receiptNoticeKind($receipt) === $notice->kind;
     }
 
     private function finish(array $claim, bool $accepted): bool

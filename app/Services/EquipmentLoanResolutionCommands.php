@@ -129,23 +129,31 @@ trait EquipmentLoanResolutionCommands
 
     private function requireResolvedIssues(object $loan, object $pool, CarbonImmutable $now): void
     {
-        // Check each obligation independently so an over-resolution on one issue cannot mask another.
-        $at = RoomBookingPolicy::stamp($now);
-        $blocking = DB::table('condition_issues as i')->leftJoin('condition_events as e', 'e.issue_id', '=', 'i.id')
-            ->where('i.loan_id', $loan->id)->where('i.kind', 'damaged')->select('i.id')->groupBy('i.id', 'i.opened_qty', 'i.resource_id', 'i.opened_at')
-            ->havingRaw('i.opened_qty <> COALESCE(SUM(e.resolved_delta), 0) OR i.resource_id <> ? OR i.opened_at > ? OR MAX(e.recorded_at) > ?',
-                [$pool->id, $at, $at])->sharedLock()->first();
-        abort_if($blocking !== null, 409, 'Every condition issue must be resolved before closing this loan.');
+        abort_if($this->hasUnresolvedDamage($loan, $pool, $now), 409, 'Every condition issue must be resolved before closing this loan.');
 
         $missing = $this->missingBalance($loan, $pool, $now);
         abort_if($missing['total'] !== 0, 409, 'Every missing issue must have a linked recovery receipt before closing this loan.');
+        abort_if($this->hasUntrackedDamage($loan, $pool), 409, 'A damaged receipt needs a matching condition issue before closure.');
+    }
 
-        // Older receipt data can predate condition tracking. Missing damage evidence cannot authorize closure.
-        $untracked = DB::table('custody_receipts as r')->leftJoin('condition_issues as i', 'i.receipt_id', '=', 'r.id')
+    private function hasUnresolvedDamage(object $loan, object $pool, CarbonImmutable $now): bool
+    {
+        // Check each obligation independently so an over-resolution on one issue cannot mask another.
+        $at = RoomBookingPolicy::stamp($now);
+
+        return DB::table('condition_issues as i')->leftJoin('condition_events as e', 'e.issue_id', '=', 'i.id')
+            ->where('i.loan_id', $loan->id)->where('i.kind', 'damaged')->select('i.id')->groupBy('i.id', 'i.opened_qty', 'i.resource_id', 'i.opened_at')
+            ->havingRaw('i.opened_qty <> COALESCE(SUM(e.resolved_delta), 0) OR i.resource_id <> ? OR i.opened_at > ? OR MAX(e.recorded_at) > ?',
+                [$pool->id, $at, $at])->sharedLock()->first() !== null;
+    }
+
+    private function hasUntrackedDamage(object $loan, object $pool): bool
+    {
+        // Older damaged receipts can predate condition tracking.
+        return DB::table('custody_receipts as r')->leftJoin('condition_issues as i', 'i.receipt_id', '=', 'r.id')
             ->where('r.loan_id', $loan->id)->where('r.kind', 'receipt')->where('r.damaged_delta', '>', 0)
             ->where(fn ($query) => $query->whereNull('i.id')->orWhereColumn('i.opened_qty', '<>', 'r.damaged_delta')
-                ->orWhere('i.resource_id', '<>', $pool->id))->sharedLock()->first(['r.id']);
-        abort_if($untracked !== null, 409, 'A damaged receipt needs a matching condition issue before closure.');
+                ->orWhere('i.resource_id', '<>', $pool->id))->sharedLock()->first(['r.id']) !== null;
     }
 
     private function recordDamageResolution(string $actorId, string $commandId, array $result): void

@@ -75,14 +75,20 @@ trait EquipmentReturnCommands
                 return [...$result, 'input' => $data, 'versions' => $versions];
             }
 
+            if ($remaining === 0) {
+                // Save the whole loan's condition while the pool and loan are locked.
+                $result['damage_review_needed'] = $data['damaged_qty'] > 0
+                    || $this->hasUnresolvedDamage($loan, $pool, $now)
+                    || $this->hasUntrackedDamage($loan, $pool);
+            }
             $result['recorded_at'] = RoomBookingPolicy::stamp($now);
             $this->receipt($actorId, $operation, $data, $hash, $result);
             // Read unique keys rather than narrowing unsigned MySQL IDs through insertGetId().
             $commandId = DB::table('command_receipts')->where('actor_id', $actorId)->where('operation', $operation)
                 ->where('idempotency_key', $data['idempotency_key'])->sharedLock()->firstOrFail(['id'])->id;
             $auditKey = $this->recordReturn($custodian, $pool, $result, (string) $commandId, $data['condition_notes'], $data['evidence_ref'] ?? null);
-            if (RoomReservationOutbox::startsPartialReceipt($result)) {
-                $kind = RoomReservationOutbox::PARTIAL_RECEIPT;
+            $kind = RoomReservationOutbox::receiptNoticeKind($result);
+            if ($kind !== null) {
                 $this->queueStatusNotice($group, $auditKey, $kind.':'.$commandId,
                     ['public_reference' => $group->public_reference], $occurrenceId, $kind);
             }
