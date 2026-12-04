@@ -10,10 +10,23 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Temporary equipment shelf shortages (US-18)
+
+On 4 December 2026 the owner ran the `EquipmentShelf` test filter on both database profiles.
+
+| Profile | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| In-memory SQLite | 8 | 1 | 133 | 4.29 s |
+| Disposable MySQL | 9 | 0 | 145 | 16.27 s |
+
+The staff workflow tests verified that a lower shelf count restricts bookings and handovers while preserving the catalog total and existing reservations. Verified recoveries restored only previously withheld units and preserved damage and missing-loan records. The InnoDB concurrency test passed on MySQL and was the single SQLite skip. It showed that a shelf confirmation sees a return committed after the count was previewed and rejects the stale count. [Staff workflow tests](tests/Feature/Reservations/EquipmentShelfReconciliationTest.php) · [Transaction tests](tests/Feature/Database/EquipmentShelfTransactionTest.php) · [Concurrency test](tests/Feature/Database/EquipmentShelfConcurrencyTest.php)
+
+The owner then applied the shelf-count migration on the local MySQL connection in 85.07 ms. A separate `migrate:status` check reported `[7] Ran`. [Migration](database/migrations/2026_12_04_000000_create_equipment_shelf_counts_table.php) · [Storage tests](tests/Feature/Database/EquipmentShelfStorageTest.php)
 
 ## Equipment shortage review (US-18)
 

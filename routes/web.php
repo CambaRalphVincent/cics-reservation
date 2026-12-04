@@ -10,6 +10,7 @@ use App\Http\Controllers\EquipmentReceiptCorrectionController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\EquipmentReturnController;
+use App\Http\Controllers\EquipmentShelfCountController;
 use App\Http\Controllers\EquipmentShortageController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
@@ -135,6 +136,16 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->nam
         ->middleware('throttle:equipment-release-read')->name('show');
     Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-release-write')->name('store');
+});
+
+Route::middleware(['auth', 'verified'])->prefix('staff/equipment-shelf-counts')->name('staff.equipment-shelf-counts.')->group(function () {
+    Route::get('/', [EquipmentShelfCountController::class, 'index'])->middleware('throttle:equipment-return-read')->name('index');
+    Route::get('/{pool}', [EquipmentShelfCountController::class, 'show'])->where('pool', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-read')->name('show');
+    Route::post('/{pool}/preview', [EquipmentShelfCountController::class, 'preview'])->where('pool', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-read')->name('preview');
+    Route::post('/{pool}', [EquipmentShelfCountController::class, 'store'])->where('pool', '[1-9][0-9]{0,19}')
+        ->middleware('throttle:equipment-return-write')->name('store');
 });
 
 Route::get('staff/equipment-shortages', EquipmentShortageController::class)

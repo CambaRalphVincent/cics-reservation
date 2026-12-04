@@ -29,9 +29,23 @@ class EquipmentPoolAvailability
         return $this->calculate($pool, $start, $end, $now, null, $offset, $limit);
     }
 
+    /** The caller holds the pool lock. Reservations awaiting pickup are still physically on the shelf. */
+    public function shelfStock(object $pool): array
+    {
+        $outstanding = $this->outstanding((string) $pool->id);
+        $withheld = (int) DB::table('equipment_shelf_counts')->where('resource_id', $pool->id)
+            ->orderByDesc('id')->sharedLock()->value('shortage_after');
+
+        return [
+            'outstanding_qty' => $outstanding,
+            'shortage_qty' => $withheld,
+            'expected_qty' => (int) $pool->total_qty - (int) $pool->unavailable_on_hand - $outstanding - $withheld,
+        ];
+    }
+
     private function calculate(object $pool, string $start, string $end, CarbonImmutable $now, ?string $ownOccurrence, int $offset = 0, ?int $shortageLimit = null): array
     {
-        $baseline = (int) $pool->total_qty - (int) $pool->unavailable_on_hand - $this->outstanding((string) $pool->id);
+        $baseline = $this->shelfStock($pool)['expected_qty'];
         $holds = DB::table('reservation_groups as g')
             ->join('reservation_occurrences as o', 'o.group_id', '=', 'g.id')
             ->leftJoin('equipment_loans as l', 'l.occurrence_id', '=', 'o.id')
