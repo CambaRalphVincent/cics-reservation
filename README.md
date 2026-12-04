@@ -50,6 +50,12 @@ Open **Receive assigned equipment returns** and record the units physically rece
 
 Under **Correct equipment receipts**, select the original return and enter how many units were actually received in good condition. Include a reason the borrower can read and a staff evidence reference. For example, correcting three good units to two adds one unit to the outstanding balance and reopens a closed loan. The borrower’s history shows both the original return and the correction. This workflow covers the good units on ordinary returns, including returns that also recorded damage.
 
+### Reconciling a physical shelf count (US-18)
+
+Open **Reconcile equipment shelf counts** for an assigned pool. Count all usable units physically on the shelf, including units reserved for pickup. Enter the count, reason and staff evidence reference, then review and confirm the difference. For example, a pool of ten with two units on loan and one damaged should have seven usable units on the shelf. Counting six temporarily withholds one unit from bookings and handovers. The catalog total stays at ten.
+
+When withheld units turn up, count the shelf again and confirm that the recovered units were located and are usable. The increase can restore up to the number currently withheld. Use **Review equipment shortages** to see which existing reservations overlap a shortfall.
+
 ### Reviewing equipment shortages (US-18)
 
 Open **Review equipment shortages** to see which pending or approved reservations overlap a shortage in an assigned pool. Choose a pool and a Manila week. For the current week, the report shows only current and upcoming intervals. Each interval shows how many units the pool is short and lists the affected reservations with their pickup times and requested quantities. For example, two reservations requesting five units between them when four are usable share a one-unit shortfall. The screen requires both `reservation.view-assigned` and `equipment.reconcile-assigned` on the pool.
@@ -189,7 +195,7 @@ php artisan migrate:status --database=mysql
 
 1. Check the local development connection and run `php artisan migrate:status --database=mysql`. Compare the migration list with the actual tables. If an earlier run failed or the ledger and schema disagree, inspect the discrepancy before retrying.
 2. Pause demo writes and take a fresh backup of `cics_reservation`. Review all pending migrations in timestamp order. Missing-unit recovery depends on the earlier condition and inventory tables.
-3. Run `php artisan migrate --database=mysql`, then run `php artisan migrate:status --database=mysql` again. Each reviewed migration should show **Ran**. If the upgrade fails, keep the error and backup for a targeted recovery. Rollback guards protect recorded condition and recovery history.
+3. Run `php artisan migrate --database=mysql`, then run `php artisan migrate:status --database=mysql` again. Each reviewed migration should show **Ran**. If the upgrade fails, keep the error and backup for a targeted recovery. Rollback guards protect recorded condition, recovery and shelf-count history.
 
 ## Testing and troubleshooting
 
