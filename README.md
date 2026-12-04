@@ -44,7 +44,7 @@ If an approved pickup window closes before handover, open **Review closed pickup
 
 ### Physical equipment returns (US-15)
 
-Open **Receive assigned equipment returns** and record the units physically received in good or damaged condition. A partial receipt reduces the outstanding count by the number received. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
+Open **Receive assigned equipment returns** and record the units physically received in good or damaged condition. When the first units come back and others are still outstanding, the borrower gets one **Partial receipt** status email through the equipment notification processor. Further receipts reduce the outstanding count. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
 
 ### Correcting a good-return overcount (US-18)
 

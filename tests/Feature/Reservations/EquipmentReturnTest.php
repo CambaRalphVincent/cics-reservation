@@ -85,6 +85,7 @@ class EquipmentReturnTest extends TestCase
         $this->assertDatabaseHas('resources', ['id' => $f['pool'], 'total_qty' => 5, 'unavailable_on_hand' => $damaged]);
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_at' => null]);
         $this->assertBorrowerBalance($f, $good, $damaged, 0);
+        $this->assertDatabaseMissing('notification_outbox', ['occurrence_id' => $f['occurrence'], 'kind' => 'equipment.partial-receipt']);
     }
 
     public static function singleFullReturns(): array
