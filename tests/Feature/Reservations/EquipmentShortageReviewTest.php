@@ -74,6 +74,43 @@ class EquipmentShortageReviewTest extends TestCase
         $this->assertDatabaseHas('reservation_groups', ['public_reference' => $pending, 'decision_state' => 'pending']);
     }
 
+    public function test_receipt_correction_blocks_a_previously_previewed_overlapping_hold(): void
+    {
+        $f = Equipment::releasedForReturn();
+        Equipment::recordReturn($f, 3, 0);
+        Assignments::assign($f['receiver'], $f['pool'], ['equipment.correct-assigned']);
+        [$borrower, $membership] = Bookings::additionalRequester($f['reviewer'], $f['affiliation']);
+
+        // The December 4 pickup is still within its filing window on November 27.
+        $window = [...$f['window'], 'pickup_date' => '2026-12-04', 'due_date' => '2026-12-04'];
+        $start = '2026-12-04 02:15:00.000000';
+        $end = '2026-12-04 03:15:00.000000';
+        [$approved] = $this->hold($f, $start, $end, 2);
+        [$pending] = $this->hold($f, $start, $end, 2, 'pending');
+
+        $review = $this->actingAs($borrower)->post(route('equipment-reservations.preview'), [
+            ...$window, 'user_affiliation_id' => $membership, 'requested_qty' => '1', 'purpose' => 'Borrow the remaining camera.',
+        ])->assertOk();
+        $preview = $review->viewData('preview');
+        $this->assertSame(1, $preview['available_qty']);
+        $command = [...$preview['input'], ...$preview['versions'], 'idempotency_key' => $review->viewData('idempotencyKey')];
+
+        $service = app(EquipmentReservationService::class);
+        $correction = $service->previewReceiptCorrection($f['receiver'], $f['occurrence'], [
+            'receipt_id' => (string) DB::table('custody_receipts')->where('loan_id', $f['loan'])->soleValue('id'),
+            'corrected_good_qty' => '1', 'reason' => 'Only one camera was received.', 'evidence_ref' => 'Synthetic recount 18.',
+        ]);
+        $service->correctReceipt($f['receiver'], $f['occurrence'], Equipment::reviewedCustodyCommand($correction));
+        $this->assertTrue($service->availability($borrower, $window)['shortage']);
+
+        $before = Bookings::state();
+        $this->post(route('equipment-reservations.store'), $command)->assertStatus(409)
+            ->assertSeeText('There are not enough units for the entire borrowing interval.');
+        $this->assertSame($before, Bookings::state());
+        $this->assertDatabaseHas('reservation_groups', ['public_reference' => $approved, 'decision_state' => 'approved', 'requested_qty' => 2]);
+        $this->assertDatabaseHas('reservation_groups', ['public_reference' => $pending, 'decision_state' => 'pending', 'requested_qty' => 2]);
+    }
+
     public function test_equal_demand_at_a_handoff_flags_the_correct_references_on_each_side(): void
     {
         $f = Equipment::make();
