@@ -13,6 +13,8 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class RoomReservationOutbox
 {
+    public const PARTIAL_RECEIPT = 'equipment.partial-receipt';
+
     private const MAX_ATTEMPTS = 5;
 
     private const LEASE_MINUTES = 5;
@@ -24,7 +26,15 @@ class RoomReservationOutbox
         'reservation.cancelled' => 'Cancelled',
         'reservation.expired' => 'Expired',
         'equipment.released' => 'Checked out',
+        self::PARTIAL_RECEIPT => 'Partial receipt',
     ];
+
+    public static function startsPartialReceipt(array $receipt): bool
+    {
+        return isset($receipt['released_qty'], $receipt['outstanding_before'], $receipt['outstanding_after'])
+            && $receipt['outstanding_before'] === $receipt['released_qty']
+            && $receipt['outstanding_after'] > 0 && $receipt['outstanding_after'] < $receipt['outstanding_before'];
+    }
 
     /** @return array{sent: int, failed: int, suppressed: int, skipped: int} */
     public function deliver(int $limit = 100, bool $equipment = false): array
@@ -131,7 +141,7 @@ class RoomReservationOutbox
                 || $group === null || (string) $group->requester_id !== (string) $row->recipient_id
                 || ! array_key_exists($row->kind, self::STATUS)
                 || $audit === null || $audit->subject_type !== 'reservation_group'
-                || (string) $audit->subject_id !== (string) $group->id || $audit->event_type !== $row->kind) {
+                || (string) $audit->subject_id !== (string) $group->id || ! $this->matchesAudit($row, $audit)) {
                 DB::table('notification_outbox')->where('id', $id)->update([
                     'delivery_state' => 'suppressed', 'claimed_at' => null,
                     'last_error' => 'Current recipient or notification context is not eligible for delivery.',
@@ -149,6 +159,22 @@ class RoomReservationOutbox
             return ['state' => 'claimed', 'id' => $id, 'lease' => $lease, 'attempt' => $attempt,
                 'email' => $user->email, 'reference' => $group->public_reference, 'status' => self::STATUS[$row->kind]];
         }, 3);
+    }
+
+    private function matchesAudit(object $notice, object $audit): bool
+    {
+        if ($notice->kind !== self::PARTIAL_RECEIPT) {
+            return $audit->event_type === $notice->kind;
+        }
+
+        // Both an ordinary return and a recovered unit can start the same borrower status.
+        if (! in_array($audit->event_type, ['equipment.returned', 'equipment.missing-recovered'], true)) {
+            return false;
+        }
+        $receipt = json_decode((string) $audit->after, true);
+
+        return is_array($receipt) && ($receipt['occurrence_id'] ?? null) === (string) $notice->occurrence_id
+            && self::startsPartialReceipt($receipt);
     }
 
     private function finish(array $claim, bool $accepted): bool

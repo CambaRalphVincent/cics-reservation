@@ -131,6 +131,52 @@ class RoomReservationOutboxTest extends TestCase
         $this->assertStringContainsString('Checked out', $message->getTextBody());
     }
 
+    public function test_replaying_a_partial_return_queues_one_notice_for_the_borrower(): void
+    {
+        $fixture = EquipmentBookingFixtures::releasedForReturn();
+        $outbox = app(RoomReservationOutbox::class);
+        $transport = $this->transport();
+        $this->assertSame(3, $outbox->deliver(equipment: true)['sent']);
+        $transport->flush();
+
+        $service = app(EquipmentReservationService::class);
+        $receiver = $fixture['receiver'];
+        $occurrence = $fixture['occurrence'];
+        $input = ['good_qty' => '1', 'damaged_qty' => '0', 'condition_notes' => 'Synthetic desk inspection.'];
+        $preview = $service->previewReturn($receiver, $occurrence, $input);
+        $command = EquipmentBookingFixtures::reviewedCustodyCommand($preview);
+        $notices = DB::table('notification_outbox')->where('kind', 'equipment.partial-receipt');
+        $this->assertFalse($notices->exists());
+        $result = $service->receive($receiver, $occurrence, $command);
+        $this->assertFalse($result['replayed']);
+        $this->assertSame(2, $result['outstanding_after']);
+        $notice = $notices->sole();
+        $this->assertEquals($fixture['requester']->id, $notice->recipient_id);
+        $this->assertEquals($occurrence, $notice->occurrence_id);
+        $this->assertSame('pending', $notice->delivery_state);
+        $this->assertDatabaseHas('audit_events', ['id' => $notice->audit_event_id, 'event_type' => 'equipment.returned',
+            'subject_id' => $fixture['group']]);
+
+        $this->assertTrue($service->receive($receiver, $occurrence, $command)['replayed']);
+        $this->assertSame($notice->id, $notices->sole()->id);
+        $this->assertDatabaseCount('custody_receipts', 1);
+        $next = $service->previewReturn($receiver, $occurrence, $input);
+        $this->assertSame(2, $next['outstanding_before']);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver(equipment: true)['sent']);
+        $message = $transport->messages()->sole()->getOriginalMessage();
+        $this->assertSame([$fixture['requester']->email], array_map(fn ($address) => $address->getAddress(), $message->getTo()));
+        $this->assertStringContainsString($fixture['reference'], $message->getTextBody());
+        $this->assertStringContainsString('Partial receipt', $message->getTextBody());
+        $this->assertStringNotContainsString($input['condition_notes'], $message->getTextBody());
+
+        // A second physical receipt leaves this loan partially returned.
+        $service->receive($receiver, $occurrence, EquipmentBookingFixtures::reviewedCustodyCommand($next));
+        $this->assertSame($notice->id, $notices->sole()->id);
+        $this->assertSame(0, $outbox->deliver(equipment: true)['sent']);
+        $this->assertCount(1, $transport->messages());
+    }
+
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void
     {
         $fixture = RoomBookingFixtures::make();

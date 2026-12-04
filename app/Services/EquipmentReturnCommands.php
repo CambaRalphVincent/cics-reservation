@@ -80,7 +80,12 @@ trait EquipmentReturnCommands
             // Read unique keys rather than narrowing unsigned MySQL IDs through insertGetId().
             $commandId = DB::table('command_receipts')->where('actor_id', $actorId)->where('operation', $operation)
                 ->where('idempotency_key', $data['idempotency_key'])->sharedLock()->firstOrFail(['id'])->id;
-            $this->recordReturn($custodian, $pool, $result, (string) $commandId, $data['condition_notes'], $data['evidence_ref'] ?? null);
+            $auditKey = $this->recordReturn($custodian, $pool, $result, (string) $commandId, $data['condition_notes'], $data['evidence_ref'] ?? null);
+            if (RoomReservationOutbox::startsPartialReceipt($result)) {
+                $kind = RoomReservationOutbox::PARTIAL_RECEIPT;
+                $this->queueStatusNotice($group, $auditKey, $kind.':'.$commandId,
+                    ['public_reference' => $group->public_reference], $occurrenceId, $kind);
+            }
 
             return [...$result, 'replayed' => false];
         }, 3);
@@ -131,7 +136,7 @@ trait EquipmentReturnCommands
         return $data;
     }
 
-    private function recordReturn(User $custodian, object $pool, array $result, string $commandId, string $notes, ?string $recoveryEvidence): void
+    private function recordReturn(User $custodian, object $pool, array $result, string $commandId, string $notes, ?string $recoveryEvidence): string
     {
         $actorId = (string) $custodian->getRawOriginal('id');
         $at = $result['recorded_at'];
@@ -161,13 +166,16 @@ trait EquipmentReturnCommands
             ]);
         }
         DB::table('equipment_loans')->where('id', $result['loan_id'])->increment('version');
+        $auditKey = (string) Str::uuid();
         DB::table('audit_events')->insert([
-            'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $result['group_id'],
+            'event_key' => $auditKey, 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $result['group_id'],
             'event_type' => $recoveryEvidence === null ? 'equipment.returned' : 'equipment.missing-recovered',
             'before' => json_encode(['loan_id' => $result['loan_id'], 'outstanding_qty' => $result['outstanding_before']], JSON_THROW_ON_ERROR),
             'after' => json_encode([...$result, 'receipt_id' => (string) $receiptId, 'resource_id' => (string) $pool->id,
                 'actor_name' => $custodian->name], JSON_THROW_ON_ERROR),
             'reason' => $notes, 'recorded_at' => $at,
         ]);
+
+        return $auditKey;
     }
 }
