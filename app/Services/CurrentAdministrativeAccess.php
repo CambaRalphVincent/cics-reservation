@@ -36,7 +36,7 @@ class CurrentAdministrativeAccess
     {
         if (! in_array($ability, [
             EquipmentDecisionAccess::RELEASE, EquipmentDecisionAccess::NO_SHOW, EquipmentDecisionAccess::RECEIVE,
-            EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::RECONCILE, EquipmentDecisionAccess::CLOSE,
+            EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::RECONCILE, EquipmentDecisionAccess::CORRECT, EquipmentDecisionAccess::CLOSE,
         ], true)) {
             return false;
         }
