@@ -26,6 +26,13 @@ On 4 December 2026 the owner ran the six shortage review tests and 23 equipment 
 
 Correcting a return exposed one shortfall shared by two reservations. Receiving the outstanding unit cleared it. The tests also verified which references appeared at a booking handoff, across pages and within the selected week, and that staff needed both review permissions on the same pool. The reservation regression included 1,001 overlapping holds and 1,001 open loans. [Shortage review tests](tests/Feature/Reservations/EquipmentShortageReviewTest.php) · [Equipment reservation tests](tests/Feature/Reservations/EquipmentReservationTest.php)
 
+### Conflicting holds and handovers
+
+On 4 December 2026 the owner ran two focused checks after PR #6 merged at `38b0286`.
+
+- **Handover.** With stock unavailable or committed to another approved booking, the handover returned HTTP 409, preserved the reservations and created no loan. Both cases passed on SQLite (6 assertions, 1.56 s) and MySQL (6 assertions, 4.11 s). [Release tests](tests/Feature/Reservations/EquipmentReleaseTest.php)
+- **Borrower submission.** A borrower previewed the last available camera. A custodian then corrected a receipt from three returned cameras to one. Submitting the original preview returned HTTP 409 with the stock conflict message, created no new hold and preserved the two-unit approved and pending bookings. The case passed on SQLite (8 assertions, 1.28 s) and MySQL (8 assertions, 4.17 s). [Shortage review tests](tests/Feature/Reservations/EquipmentShortageReviewTest.php)
+
 ## Equipment receipt corrections (US-18)
 
 On 4 December 2026 the owner ran the `EquipmentReceiptCorrection` test filter on in-memory SQLite and disposable MySQL for the first US-18 workflow, correcting a good-unit overcount on an ordinary return.
