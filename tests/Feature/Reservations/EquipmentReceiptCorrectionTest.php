@@ -64,8 +64,9 @@ class EquipmentReceiptCorrectionTest extends TestCase
         $this->get($overdue)->assertOk()->assertSee($f['reference'])->assertSeeText('Outstanding quantity · 1');
         $this->actingAs($f['receiver'])->post(route('staff.equipment-closures.preview', $f['occurrence']))->assertConflict();
         $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
-            ->assertSeeTextInOrder(['Returned in good condition', '2', 'Returned damaged', '0', 'Outstanding quantity', '1', 'Loan status', 'Open'])
-            ->assertSeeTextInOrder(['equipment.returned', 'equipment.loan-closed', 'equipment.receipt-corrected'])
+            ->assertSeeTextInOrder(['Loan status', 'Open', 'Partially returned. 2 of 3 units received.'])
+            ->assertSeeTextInOrder(['Returned in good condition', '2', 'Returned damaged', '0', 'Outstanding quantity', '1'])
+            ->assertSeeTextInOrder(['Equipment return recorded', 'Loan closed', 'Receipt corrected'])
             ->assertSeeText('Receipt #'.$input['receipt_id'].': good units corrected from 3 to 2.')
             ->assertSeeText('Outstanding after correction · 1')->assertSeeText('Loan reopened.')
             ->assertSee($input['reason'])->assertDontSee($input['evidence_ref']);

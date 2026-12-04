@@ -49,8 +49,9 @@ class EquipmentLoanResolutionTest extends TestCase
 
         $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
             ->assertSeeTextInOrder(['Returned in good condition', '2', 'Returned damaged', '1', 'Outstanding quantity', '0'])
-            ->assertSee('equipment.damage-resolved')->assertSee($input['reason'])->assertDontSee($input['evidence_ref'])
-            ->assertDontSee('equipment.loan-closed');
+            ->assertSeeTextInOrder(['Loan status', 'Open'])
+            ->assertSeeText('Damage resolved')->assertSee($input['reason'])->assertDontSee($input['evidence_ref'])
+            ->assertDontSeeText('Loan closed');
         $this->actingAs($actor);
         $preview = $this->post(route('staff.equipment-closures.preview', $occurrence))->assertOk();
         $preview->assertSee('name="confirm_closure"', false);
@@ -62,8 +63,8 @@ class EquipmentLoanResolutionTest extends TestCase
         $this->get($closures)->assertOk()->assertDontSee($f['reference']);
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_by' => $actor->id]);
         $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
-            ->assertSee('Approved')->assertSee('Closed')->assertSee('equipment.returned')
-            ->assertSee('equipment.damage-resolved')->assertSee('equipment.loan-closed')->assertSee($actor->name);
+            ->assertSeeTextInOrder(['Reservation status', 'Approved'])->assertSeeTextInOrder(['Loan status', 'Closed'])
+            ->assertSeeTextInOrder(['Equipment return recorded', 'Damage resolved', 'Loan closed'])->assertSee($actor->name);
         $this->assertSame(1, DB::table('audit_events')->where('event_type', 'equipment.loan-closed')->count());
     }
 

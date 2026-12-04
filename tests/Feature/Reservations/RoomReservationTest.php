@@ -71,8 +71,47 @@ class RoomReservationTest extends TestCase
         $response = $this->post(route('reservations.store'), Fixtures::command($fixture));
         $group = DB::table('reservation_groups')->sole();
         $response->assertRedirect(route('reservations.show', (string) $group->id));
-        $this->get(route('reservations.show', (string) $group->id))->assertOk()->assertSee($fixture['input']['purpose']);
+        $this->get(route('reservations.show', (string) $group->id))->assertOk()->assertSee($fixture['input']['purpose'])
+            ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertDontSeeText('Loan status')
+            ->assertSeeTextInOrder(['Email delivery', 'Request submitted', 'Queued for sending'])->assertDontSeeText('reservation.submitted');
         $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
+    }
+
+    public function test_requester_sees_their_email_delivery_status_without_staff_diagnostics(): void
+    {
+        $f = Fixtures::make();
+        $result = $this->service()->submit($f['requester'], Fixtures::command($f));
+        $this->actingAs($f['requester']);
+        $detail = route('reservations.show', $result['group_id']);
+        $notice = DB::table('notification_outbox')->where('group_id', $result['group_id'])
+            ->where('recipient_id', $f['requester']->id)->where('kind', 'reservation.submitted');
+
+        foreach (['sending' => 'Sending', 'sent' => 'Accepted by mail service', 'failed' => 'Delivery failed', 'suppressed' => 'Not sent'] as $state => $label) {
+            $notice->update(['delivery_state' => $state, 'last_error' => 'Private transport diagnostic']);
+            $this->get($detail)->assertOk()->assertSeeTextInOrder(['Email delivery', 'Request submitted', $label])
+                ->assertDontSee('Private transport diagnostic')->assertDontSeeText('reservation.submitted');
+        }
+
+        $notice->update(['recipient_id' => $f['reviewer']->id, 'delivery_state' => 'failed']);
+        $this->get($detail)->assertOk()->assertDontSeeText('Delivery failed')->assertDontSee('Private transport diagnostic');
+    }
+
+    public function test_requester_sees_the_twenty_most_recent_email_notices_first(): void
+    {
+        $f = Fixtures::make();
+        [$group] = Fixtures::storedGroup($f);
+        $kinds = ['reservation.submitted', ...array_fill(0, 19, 'reservation.pending-reminder'), 'reservation.expired'];
+        $rows = [];
+        foreach ($kinds as $index => $kind) {
+            $rows[] = ['group_id' => $group, 'recipient_id' => $f['requester']->id, 'kind' => $kind,
+                'logical_key' => 'synthetic-notice-'.$index, 'due_at' => now()->utc(), 'payload' => '{}'];
+        }
+        DB::table('notification_outbox')->insert($rows);
+
+        $response = $this->actingAs($f['requester'])->get(route('reservations.show', $group))->assertOk()
+            ->assertSeeTextInOrder(['Email delivery', 'Request expired', 'Pending request reminder'])
+            ->assertDontSeeText('Request submitted');
+        $this->assertCount(20, $response->viewData('notifications'));
     }
 
     public function test_normal_form_csrf_fields_are_removed_before_strict_domain_validation(): void

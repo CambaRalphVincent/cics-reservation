@@ -248,7 +248,8 @@ class EquipmentReturnTest extends TestCase
     private function assertBorrowerBalance(array $f, int $good, int $damaged, int $outstanding): void
     {
         $owner = $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
-            ->assertSee('Approved')->assertSee('equipment.returned')->assertSee($f['receiver']->name);
+            ->assertSeeTextInOrder(['Reservation status', 'Approved'])->assertSeeTextInOrder(['Loan status', 'Open'])
+            ->assertSeeText('Equipment return recorded')->assertSee($f['receiver']->name);
         $owner->assertSeeTextInOrder(['Returned in good condition', (string) $good, 'Returned damaged', (string) $damaged,
             'Outstanding quantity', (string) $outstanding]);
     }
