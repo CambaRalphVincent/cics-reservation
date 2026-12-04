@@ -36,6 +36,7 @@ class RoomReservationOutbox
         'reservation.cancelled' => 'Cancelled',
         'reservation.expired' => 'Expired',
         'equipment.released' => 'Checked out',
+        'equipment.loan-closed' => 'Closed',
         ...self::RECEIPT_STATUSES,
     ];
 

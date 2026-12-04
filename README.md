@@ -72,7 +72,7 @@ Use **Record missing equipment** to enter the newly missing quantity, a reason t
 
 ### Damage resolution and loan closure
 
-Under **Resolve damaged equipment**, record inspection or repair findings and the quantity verified fit to return to stock. Once every unit has been received and every condition issue resolved, a custodian can explicitly close the loan under **Review equipment loan closures**. The borrower sees the closure time alongside the original reservation decision. [Closure verification](VERIFICATION_HISTORY.md#damage-resolution-and-loan-closure)
+Under **Resolve damaged equipment**, record inspection or repair findings and the quantity verified fit to return to stock. Once every unit has been received and every condition issue resolved, a custodian can explicitly close the loan under **Review equipment loan closures**. Closing the loan queues one **Closed** email for the borrower. Replaying the same closure keeps the original notice. The borrower sees the closure time alongside the original reservation decision. [Closure verification](VERIFICATION_HISTORY.md#damage-resolution-and-loan-closure)
 
 ## Requirements
 

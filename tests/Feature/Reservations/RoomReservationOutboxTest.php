@@ -284,6 +284,47 @@ class RoomReservationOutboxTest extends TestCase
         $this->assertStringNotContainsString('Private workshop ticket 19', $mail->getTextBody());
     }
 
+    public function test_replaying_explicit_loan_closure_queues_one_closed_notice_for_the_borrower(): void
+    {
+        $fixture = EquipmentBookingFixtures::releasedForReturn();
+        $actor = $fixture['receiver'];
+        $occurrence = $fixture['occurrence'];
+        RoomDecisionFixtures::assign($actor, $fixture['pool'], ['equipment.close-assigned']);
+        EquipmentBookingFixtures::recordReturn($fixture, 3, 0);
+        $this->assertDatabaseHas('equipment_loans', ['id' => $fixture['loan'], 'closed_at' => null]);
+        $this->assertDatabaseHas('notification_outbox', ['occurrence_id' => $occurrence, 'kind' => 'equipment.final-receipt']);
+
+        $service = app(EquipmentReservationService::class);
+        $command = EquipmentBookingFixtures::reviewedCustodyCommand($service->previewClosure($actor, $occurrence, []));
+        $notices = DB::table('notification_outbox')->where('kind', 'equipment.loan-closed');
+        $this->assertFalse($notices->exists());
+
+        $outbox = app(RoomReservationOutbox::class);
+        $transport = $this->transport();
+        $outbox->deliver(equipment: true);
+        $transport->flush();
+
+        $closed = $service->closeLoan($actor, $occurrence, $command);
+        $this->assertFalse($closed['replayed']);
+        $this->assertDatabaseHas('equipment_loans', ['id' => $fixture['loan'], 'closed_at' => $closed['closed_at'], 'closed_by' => $actor->id]);
+        $notice = $notices->sole();
+        $this->assertSame('pending', $notice->delivery_state);
+        $this->assertEquals($fixture['requester']->id, $notice->recipient_id);
+        $this->assertEquals($occurrence, $notice->occurrence_id);
+        $this->assertDatabaseHas('audit_events', ['id' => $notice->audit_event_id, 'event_type' => 'equipment.loan-closed',
+            'subject_id' => $fixture['group']]);
+
+        $this->assertTrue($service->closeLoan($actor, $occurrence, $command)['replayed']);
+        $this->assertSame($notice->id, $notices->sole()->id);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver(equipment: true)['sent']);
+        $this->assertSame(0, $outbox->deliver(equipment: true)['sent']);
+        $mail = $transport->messages()->sole()->getOriginalMessage();
+        $this->assertSame([$fixture['requester']->email], array_map(fn ($address) => $address->getAddress(), $mail->getTo()));
+        $this->assertStringContainsString($fixture['reference'], $mail->getTextBody());
+        $this->assertStringContainsString('recorded status: Closed.', $mail->getTextBody());
+    }
+
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void
     {
         $fixture = RoomBookingFixtures::make();
