@@ -10,10 +10,18 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) / [Closed email (US-19)](#equipment-loan-closure-notification-us-19) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment loan closure notification (US-19)
+
+On 4 December 2026 the owner ran `test_replaying_explicit_loan_closure_queues_one_closed_notice_for_the_borrower`. The test passed on in-memory SQLite in 0.42 s and on disposable MySQL in 3.61 s, with 18 assertions on each profile.
+
+Receiving the last three units left the loan open. Explicit closure queued one **Closed** notice linked to the closure audit. Replaying the same command preserved that notice. Processing the queue twice delivered one message addressed only to the borrower through the test mail transport. [Closure replay test](tests/Feature/Reservations/RoomReservationOutboxTest.php)
+
+The owner then ran the four regression classes covering outbox delivery, loan resolution in the staff workflow and database transactions, and receipt corrections. Both profiles passed all 47 tests with 542 assertions each. SQLite took 6.55 s and MySQL took 83.99 s. The cases included closure replay, retry after rollback, and closing a loan again after a receipt correction reopened it.
 
 ## Equipment final return notification (US-19)
 

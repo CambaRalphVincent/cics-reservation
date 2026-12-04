@@ -92,14 +92,20 @@ trait EquipmentLoanResolutionCommands
             }
             $updates = $repair ? [] : ['closed_at' => $at, 'closed_by' => $actorId];
             DB::table('equipment_loans')->where('id', $loan->id)->increment('version', 1, $updates);
+            $auditKey = (string) Str::uuid();
             DB::table('audit_events')->insert([
-                'event_key' => (string) Str::uuid(), 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
+                'event_key' => $auditKey, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
                 'event_type' => $repair ? 'equipment.damage-resolved' : 'equipment.loan-closed', 'actor_id' => $actorId,
                 'before' => json_encode($repair ? ['unavailable_on_hand' => (int) $pool->unavailable_on_hand,
                     'unresolved_qty' => $result['remaining_issue_qty'] + $result['restored_qty']] : ['closed_at' => null], JSON_THROW_ON_ERROR),
                 'after' => json_encode([...$result, 'actor_name' => $staff->name], JSON_THROW_ON_ERROR),
                 'reason' => $repair ? $data['reason'] : null, 'recorded_at' => $at,
             ]);
+            if (! $repair) {
+                // A receipt correction can reopen the loan for a later closure.
+                $this->queueStatusNotice($group, $auditKey, 'equipment.loan-closed:'.$loan->id.':'.($loan->version + 1),
+                    ['public_reference' => $group->public_reference], $occurrenceId);
+            }
 
             return [...$result, 'replayed' => false];
         }, 3);
