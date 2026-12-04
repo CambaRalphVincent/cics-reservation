@@ -30,6 +30,18 @@ The concurrency test uses two independent InnoDB transactions. SQLite skipped th
 
 The owner then ran all 13 test classes in `tests/Feature/Reservations`. SQLite passed 212 tests (1,649 assertions) in 19.38 s. Disposable MySQL passed 212 tests (1,649 assertions) in 107.51 s. Both runs included the six staff receipt correction cases alongside the existing room and equipment workflows.
 
+### Two-account browser rehearsal on 4 December 2026
+
+On isolated SQLite, the custodian and borrower checked occurrence 1 of reservation `ad5e054a-930e-4921-8f53-7ef4ba36b095` on implementation commit `20e3675`. Three Rehearsal Laptops were released at 12:01 Manila and due at 13:01.
+
+| Time (Manila) | Custodian action | Result shown in the browser |
+|---|---|---|
+| 12:03:51 | Recorded receipt #1 for three good laptops and zero damaged. | Zero outstanding. The loan was open. |
+| 12:04:25 | Closed the loan. | Closed with zero outstanding and zero unresolved condition issues. |
+| 12:05:53 | Corrected receipt #1 from three good laptops to two. | The receipt still showed three originally recorded. Both accounts showed an open loan with one outstanding. |
+
+The borrower saw two good, zero damaged and zero reported missing. The reservation showed Approved. Its history retained `equipment.returned` and `equipment.loan-closed`, followed by `equipment.receipt-corrected` with the reason “A desk recount found two returned laptops.” The displayed borrower history contained no staff evidence reference.
+
 ## Overdue equipment list (US-17)
 
 On 3 December 2026 the owner ran the [overdue-list feature tests](tests/Feature/Reservations/EquipmentOverdueTest.php) against in-memory SQLite and disposable MySQL. Both initial runs stopped at the first dashboard request with HTTP 500. The overdue permission check omitted the shared helper's required lock argument. Passing `lock: false` selects the read-only check and reloads the actor's permissions.
