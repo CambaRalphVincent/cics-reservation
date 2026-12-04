@@ -10,10 +10,25 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment receipt corrections (US-18)
+
+On 4 December 2026 the owner ran the `EquipmentReceiptCorrection` test filter on in-memory SQLite and disposable MySQL for the first US-18 workflow, correcting a good-unit overcount on an ordinary return.
+
+| Profile | Passed | Skipped | Assertions | Duration |
+|---|---:|---:|---:|---:|
+| SQLite | 9 | 1 | 134 | 39.36 s |
+| MySQL | 10 | 0 | 143 | 8.56 s |
+
+The staff workflow tests covered reopening a closed loan, updating its outstanding and overdue balances, and showing the correction in borrower history while keeping the staff evidence reference private. The transaction tests verified that repeated corrections use the receipt's current good-unit count, preserve the original return and damage records, and roll back together if the audit write fails.
+
+The concurrency test uses two independent InnoDB transactions. SQLite skipped this case as designed. MySQL verified that two custodians correcting the same receipt cannot apply the reduction twice. [Staff workflow tests](tests/Feature/Reservations/EquipmentReceiptCorrectionTest.php) · [Transaction tests](tests/Feature/Database/EquipmentReceiptCorrectionTransactionTest.php) · [Concurrency test](tests/Feature/Database/EquipmentReceiptCorrectionConcurrencyTest.php)
+
+The owner then ran all 13 test classes in `tests/Feature/Reservations`. SQLite passed 212 tests (1,649 assertions) in 19.38 s. Disposable MySQL passed 212 tests (1,649 assertions) in 107.51 s. Both runs included the six staff receipt correction cases alongside the existing room and equipment workflows.
 
 ## Overdue equipment list (US-17)
 

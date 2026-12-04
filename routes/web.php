@@ -6,6 +6,7 @@ use App\Http\Controllers\EquipmentDecisionController;
 use App\Http\Controllers\EquipmentLoanResolutionController;
 use App\Http\Controllers\EquipmentMissingController;
 use App\Http\Controllers\EquipmentOverdueController;
+use App\Http\Controllers\EquipmentReceiptCorrectionController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\EquipmentReturnController;
@@ -157,6 +158,7 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-returns')->name
 });
 
 foreach ([
+    'equipment-receipt-corrections' => EquipmentReceiptCorrectionController::class,
     'equipment-repairs' => EquipmentLoanResolutionController::class,
     'equipment-closures' => EquipmentLoanResolutionController::class,
     'equipment-missing' => EquipmentMissingController::class,

@@ -55,6 +55,9 @@
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->conditionPools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-repairs.index') }}" class="text-sm underline text-indigo-700">{{ __('Resolve damaged equipment') }}</a></p>
                     @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->correctablePools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-receipt-corrections.index') }}" class="text-sm underline text-indigo-700">{{ __('Correct equipment receipts') }}</a></p>
+                    @endif
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->closablePools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-closures.index') }}" class="text-sm underline text-indigo-700">{{ __('Review equipment loan closures') }}</a></p>
                     @endif

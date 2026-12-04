@@ -13,6 +13,7 @@ class EquipmentReservationService
 {
     use EquipmentLoanResolutionCommands;
     use EquipmentMissingCommands;
+    use EquipmentReceiptCorrectionCommands;
     use EquipmentReturnCommands;
     use ReservationSubmissionSupport;
 
@@ -189,13 +190,15 @@ class EquipmentReservationService
         $noShow = $ability === EquipmentDecisionAccess::NO_SHOW;
         abort_if((string) $group->requester_id === $actorId, 403, match ($ability) {
             EquipmentDecisionAccess::RECEIVE => 'Another assigned custodian must receive this equipment.',
+            EquipmentDecisionAccess::CORRECT => 'Another assigned custodian must correct this receipt.',
             EquipmentDecisionAccess::CONDITION => 'Another assigned custodian must record this condition.',
             EquipmentDecisionAccess::CLOSE => 'Another assigned custodian must close this loan.',
             EquipmentDecisionAccess::NO_SHOW => 'Another assigned custodian must record this uncollected pickup.',
             default => 'Another assigned custodian must release this equipment.',
         });
         $children = DB::table('reservation_occurrences')->where('group_id', $group->id);
-        if (in_array($ability, [EquipmentDecisionAccess::RECEIVE, EquipmentDecisionAccess::CONDITION, EquipmentDecisionAccess::CLOSE], true)) {
+        if (in_array($ability, [EquipmentDecisionAccess::RECEIVE, EquipmentDecisionAccess::CONDITION,
+            EquipmentDecisionAccess::CORRECT, EquipmentDecisionAccess::CLOSE], true)) {
             $occurrence = $children->where('id', $occurrenceId)->lockForUpdate()->first();
             abort_unless($occurrence !== null && (string) $occurrence->id === $occurrenceId, 404);
 

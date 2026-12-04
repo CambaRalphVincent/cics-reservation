@@ -97,7 +97,7 @@ trait EquipmentReturnCommands
         abort_if($good < 0 || $damaged < 0 || $good > $released || $damaged > $released - $good,
             409, 'The equipment custody balances need administrator review.');
 
-        return ['outstanding' => $released - $good - $damaged, 'last_received_at' => $totals->latest];
+        return ['good' => $good, 'outstanding' => $released - $good - $damaged, 'last_received_at' => $totals->latest];
     }
 
     private function returnInput(array $input, bool $confirm, bool $recovery): array

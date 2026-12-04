@@ -18,6 +18,8 @@ class EquipmentDecisionAccess
 
     public const RECONCILE = 'equipment.reconcile-assigned';
 
+    public const CORRECT = 'equipment.correct-assigned';
+
     public const CLOSE = 'equipment.close-assigned';
 
     public const OVERDUE = 'overdue.view-assigned';
@@ -69,6 +71,11 @@ class EquipmentDecisionAccess
         return $this->custodyPools($actor, self::RECEIVE, self::CONDITION);
     }
 
+    public function correctablePools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::CORRECT);
+    }
+
     public function closablePools(User $actor): ?Builder
     {
         return $this->custodyPools($actor, self::CLOSE);
@@ -105,7 +112,7 @@ class EquipmentDecisionAccess
     public function scope(User $actor, string $poolId, string $ability, bool $lock = false): ?object
     {
         $permitted = match ($ability) {
-            self::RELEASE, self::NO_SHOW, self::RECEIVE, self::CONDITION, self::RECONCILE, self::CLOSE => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
+            self::RELEASE, self::NO_SHOW, self::RECEIVE, self::CONDITION, self::RECONCILE, self::CORRECT, self::CLOSE => $this->permissions->hasEquipmentCustodyPermission($actor, $ability, $lock),
             default => $this->permissions->hasRoomStaffPermission($actor, $ability, $lock),
         };
         if (! $permitted) {

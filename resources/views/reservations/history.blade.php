@@ -16,6 +16,13 @@
                 @if (in_array($event->event_type, ['equipment.missing-observed', 'equipment.missing-recovered'], true) && isset($event->missing_after))
                     <p>{{ __('Still reported missing on this loan') }} · {{ $event->missing_after }}</p>
                 @endif
+                @if ($event->event_type === 'equipment.receipt-corrected' && isset($event->original_receipt_id, $event->good_before, $event->corrected_good_qty, $event->outstanding_after))
+                    <p>{{ __('Receipt #:id: good units corrected from :before to :after.', ['id' => $event->original_receipt_id, 'before' => $event->good_before, 'after' => $event->corrected_good_qty]) }}</p>
+                    <p>{{ __('Outstanding after correction') }} · {{ $event->outstanding_after }}</p>
+                    @if (in_array($event->reopened, [true, 1, '1', 'true'], true))
+                        <p>{{ __('Loan reopened.') }}</p>
+                    @endif
+                @endif
                 @if ($event->event_type === 'equipment.damage-resolved' && isset($event->restored_qty))
                     <p>{{ __('Units restored to usable stock') }} · {{ $event->restored_qty }}
                         @if (($event->condition_action ?? null) === 'inspection') · {{ __('Inspection') }}
