@@ -23,6 +23,7 @@ class RoomReservationOutbox
         'reservation.rejected' => 'Rejected',
         'reservation.cancelled' => 'Cancelled',
         'reservation.expired' => 'Expired',
+        'equipment.released' => 'Checked out',
     ];
 
     /** @return array{sent: int, failed: int, suppressed: int, skipped: int} */

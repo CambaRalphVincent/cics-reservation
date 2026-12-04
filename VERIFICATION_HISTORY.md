@@ -9,11 +9,24 @@ For current instructions, use the [application README](README.md), [Windows quic
 | Topic | Records |
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
-| Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
+| Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
 | Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment checkout notification (US-19)
+
+On 4 December 2026 the owner ran `test_replaying_equipment_release_queues_one_checkout_notice_for_the_borrower` on both database profiles.
+
+| Profile | Passed | Assertions | Duration |
+|---|---:|---:|---:|
+| In-memory SQLite | 1 | 16 | 1.77 s |
+| Disposable MySQL | 1 | 16 | 4.91 s |
+
+Submitting the same release command a second time left one pending checkout notice linked to the borrower, occurrence and release audit event. Across two delivery runs, the test mail transport received one message addressed to the borrower with the reservation reference and the status **Checked out**. [Checkout replay test](tests/Feature/Reservations/RoomReservationOutboxTest.php)
+
+The owner then ran `RoomReservationOutboxTest`, `EquipmentReleaseTest`, and `EquipmentReleaseTransactionTest` together. SQLite passed 37 tests (329 assertions) in 5.16 s and skipped the three InnoDB concurrency cases. MySQL passed all 40 tests (351 assertions) in 76.45 s. Those three cases covered competing custodians releasing the same occurrence, a stock recheck after a competing loan committed, and the exclusive pool lock required for release.
 
 ## Temporary equipment shelf shortages (US-18)
 

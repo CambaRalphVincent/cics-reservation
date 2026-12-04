@@ -100,6 +100,37 @@ class RoomReservationOutboxTest extends TestCase
         $this->assertStringNotContainsString($fixture[$equipment ? 'equipment_input' : 'input']['purpose'], $message->getTextBody());
     }
 
+    public function test_replaying_equipment_release_queues_one_checkout_notice_for_the_borrower(): void
+    {
+        $fixture = EquipmentBookingFixtures::approvedForRelease();
+        $outbox = app(RoomReservationOutbox::class);
+        $transport = $this->transport();
+        $this->assertSame(2, $outbox->deliver(equipment: true)['sent']);
+        $transport->flush();
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:15', 'Asia/Manila'));
+        $service = app(EquipmentReservationService::class);
+        $command = EquipmentBookingFixtures::releaseCommand();
+        $this->assertFalse($service->release($fixture['custodian'], $fixture['occurrence'], $command)['replayed']);
+        $notices = DB::table('notification_outbox')->where('kind', 'equipment.released');
+        $notice = $notices->sole();
+        $this->assertEquals($fixture['requester']->id, $notice->recipient_id);
+        $this->assertEquals($fixture['group'], $notice->group_id);
+        $this->assertEquals($fixture['occurrence'], $notice->occurrence_id);
+        $this->assertSame('pending', $notice->delivery_state);
+        $this->assertDatabaseHas('audit_events', ['id' => $notice->audit_event_id, 'event_type' => 'equipment.released']);
+
+        $this->assertTrue($service->release($fixture['custodian'], $fixture['occurrence'], $command)['replayed']);
+        $this->assertSame($notice->id, $notices->sole()->id);
+        $this->assertCount(0, $transport->messages());
+        $this->assertSame(1, $outbox->deliver(equipment: true)['sent']);
+        $this->assertSame(0, $outbox->deliver(equipment: true)['sent']);
+        $message = $transport->messages()->sole()->getOriginalMessage();
+        $this->assertSame([$fixture['requester']->email], array_map(fn ($address) => $address->getAddress(), $message->getTo()));
+        $this->assertStringContainsString($fixture['reference'], $message->getTextBody());
+        $this->assertStringContainsString('Checked out', $message->getTextBody());
+    }
+
     public function test_outer_rollback_cannot_send_the_uncommitted_notification(): void
     {
         $fixture = RoomBookingFixtures::make();
