@@ -10,10 +10,21 @@ For current instructions, use the [application README](README.md), [Windows quic
 |---|---|
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
-| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) |
+| Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment shortage review (US-18)
+
+On 4 December 2026 the owner ran the six shortage review tests and 23 equipment reservation cases on both database profiles.
+
+| Profile | Passed | Assertions | Duration |
+|---|---:|---:|---:|
+| In-memory SQLite | 29 | 221 | 28.92 s |
+| Disposable MySQL | 29 | 221 | 7.78 s |
+
+Correcting a return exposed one shortfall shared by two reservations. Receiving the outstanding unit cleared it. The tests also verified which references appeared at a booking handoff, across pages and within the selected week, and that staff needed both review permissions on the same pool. The reservation regression included 1,001 overlapping holds and 1,001 open loans. [Shortage review tests](tests/Feature/Reservations/EquipmentShortageReviewTest.php) · [Equipment reservation tests](tests/Feature/Reservations/EquipmentReservationTest.php)
 
 ## Equipment receipt corrections (US-18)
 
