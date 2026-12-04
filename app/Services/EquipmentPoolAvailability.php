@@ -16,6 +16,21 @@ class EquipmentPoolAvailability
      */
     public function segments(object $pool, string $start, string $end, CarbonImmutable $now, ?string $ownOccurrence = null): array
     {
+        return $this->calculate($pool, $start, $end, $now, $ownOccurrence);
+    }
+
+    /** The caller has checked staff access and holds a shared lock on this pool. Offset counts shortage intervals. */
+    public function shortages(object $pool, string $start, string $end, CarbonImmutable $now, int $offset = 0, int $limit = 21): array
+    {
+        if ($limit <= 0) {
+            return [];
+        }
+
+        return $this->calculate($pool, $start, $end, $now, null, $offset, $limit);
+    }
+
+    private function calculate(object $pool, string $start, string $end, CarbonImmutable $now, ?string $ownOccurrence, int $offset = 0, ?int $shortageLimit = null): array
+    {
         $baseline = (int) $pool->total_qty - (int) $pool->unavailable_on_hand - $this->outstanding((string) $pool->id);
         $holds = DB::table('reservation_groups as g')
             ->join('reservation_occurrences as o', 'o.group_id', '=', 'g.id')
@@ -26,36 +41,76 @@ class EquipmentPoolAvailability
             ->where('o.starts_at', '<', $end)->where('o.ends_at', '>', $start)
             ->where(fn ($q) => $q->where('o.state', 'approved')->orWhere(fn ($p) => $p
                 ->where('o.state', 'pending')->where('g.fixed_expiry', '>', RoomBookingPolicy::stamp($now))))
-            ->select(['o.id', 'o.starts_at', 'o.ends_at', 'g.requested_qty', 'n.recorded_at as uncollected_at'])->sharedLock()
-            ->lazyById(self::CHUNK_SIZE, 'o.id', 'id');
+            ->select(['o.id', 'o.starts_at', 'o.ends_at', 'g.requested_qty', 'n.recorded_at as uncollected_at'])
+            ->when($shortageLimit !== null, fn ($query) => $query->addSelect('g.public_reference', 'o.sequence', 'o.state'))
+            ->sharedLock()->lazyById(self::CHUNK_SIZE, 'o.id', 'id');
 
+        return $this->intervals($holds, $start, $end, $baseline, $offset, $shortageLimit);
+    }
+
+    private function intervals(iterable $holds, string $start, string $end, int $baseline, int $offset, ?int $shortageLimit): array
+    {
+        $review = $shortageLimit !== null;
         $deltas = [$start => 0, $end => 0];
+        $arrivals = [];
+        $departures = [];
         foreach ($holds as $hold) {
-            $from = max($start, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->starts_at)));
+            $pickup = RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->starts_at));
+            $from = max($start, $pickup);
             $until = min($end, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->ends_at)));
             // A manual no-show releases the rest of this hold from the recorded instant.
             if ($hold->uncollected_at !== null) {
                 $until = min($until, RoomBookingPolicy::stamp(RoomBookingPolicy::utc($hold->uncollected_at)));
             }
-            if ($from < $until) {
-                $deltas[$from] = ($deltas[$from] ?? 0) + (int) $hold->requested_qty;
-                $deltas[$until] = ($deltas[$until] ?? 0) - (int) $hold->requested_qty;
+            if ($from >= $until) {
+                continue;
+            }
+            $quantity = (int) $hold->requested_qty;
+            $deltas[$from] = ($deltas[$from] ?? 0) + $quantity;
+            $deltas[$until] = ($deltas[$until] ?? 0) - $quantity;
+            if ($review) {
+                $arrivals[$from][$hold->id] = [
+                    'public_reference' => $hold->public_reference, 'sequence' => (int) $hold->sequence,
+                    'starts_at' => $pickup, 'requested_qty' => $quantity, 'state' => $hold->state,
+                ];
+                $departures[$until][] = $hold->id;
             }
         }
         ksort($deltas, SORT_STRING);
-        $used = 0;
+        $free = $baseline;
         $previous = $start;
+        $active = [];
         $segments = [];
         foreach ($deltas as $instant => $delta) {
-            if ($delta === 0 && $instant !== $end) {
+            // A swap of equally sized bookings changes the affected references even when capacity stays the same.
+            if (! $review && $delta === 0 && $instant !== $end) {
                 continue;
             }
             if ($instant > $previous) {
-                $free = $baseline - $used;
-                $segments[] = ['starts_at' => $previous, 'ends_at' => $instant,
-                    'available_qty' => max(0, $free), 'shortage' => $free < 0];
+                if (! $review) {
+                    $segments[] = ['starts_at' => $previous, 'ends_at' => $instant,
+                        'available_qty' => max(0, $free), 'shortage' => $free < 0];
+                } elseif ($free < 0 && $active !== []) {
+                    if ($offset > 0) {
+                        $offset--;
+                    } else {
+                        $segments[] = ['starts_at' => $previous, 'ends_at' => $instant,
+                            'shortage_qty' => -$free, 'commitments' => array_values($active)];
+                        if (count($segments) === $shortageLimit) {
+                            break;
+                        }
+                    }
+                }
             }
-            $used += $delta;
+            if ($review) {
+                foreach ($departures[$instant] ?? [] as $id) {
+                    unset($active[$id]);
+                }
+                foreach ($arrivals[$instant] ?? [] as $id => $commitment) {
+                    $active[$id] = $commitment;
+                }
+            }
+            $free -= $delta;
             $previous = $instant;
         }
 

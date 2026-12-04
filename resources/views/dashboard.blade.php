@@ -40,6 +40,9 @@
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->releasablePools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-releases.index') }}" class="text-sm underline text-indigo-700">{{ __('Release assigned equipment') }}</a></p>
                     @endif
+                    @if (app(\App\Services\EquipmentDecisionAccess::class)->shortagePools(auth()->user())?->exists())
+                        <p class="mt-4"><a href="{{ route('staff.equipment-shortages.index') }}" class="text-sm underline text-indigo-700">{{ __('Review equipment shortages') }}</a></p>
+                    @endif
                     @if (app(\App\Services\EquipmentDecisionAccess::class)->overduePools(auth()->user())?->exists())
                         <p class="mt-4"><a href="{{ route('staff.equipment-overdue.index') }}" class="text-sm underline text-indigo-700">{{ __('View overdue equipment') }}</a></p>
                     @endif

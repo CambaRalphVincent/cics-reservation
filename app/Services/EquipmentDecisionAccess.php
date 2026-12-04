@@ -81,6 +81,11 @@ class EquipmentDecisionAccess
         return $this->custodyPools($actor, self::CLOSE);
     }
 
+    public function shortagePools(User $actor): ?Builder
+    {
+        return $this->custodyPools($actor, self::RECONCILE);
+    }
+
     public function overduePools(User $actor): ?Builder
     {
         if (! $this->permissions->canViewOverdueEquipment($actor)) {

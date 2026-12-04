@@ -10,6 +10,7 @@ use App\Http\Controllers\EquipmentReceiptCorrectionController;
 use App\Http\Controllers\EquipmentReleaseController;
 use App\Http\Controllers\EquipmentReservationController;
 use App\Http\Controllers\EquipmentReturnController;
+use App\Http\Controllers\EquipmentShortageController;
 use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomCatalogController;
@@ -135,6 +136,9 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->nam
     Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-release-write')->name('store');
 });
+
+Route::get('staff/equipment-shortages', EquipmentShortageController::class)
+    ->middleware(['auth', 'verified', 'throttle:equipment-return-read'])->name('staff.equipment-shortages.index');
 
 Route::get('staff/equipment-overdue', EquipmentOverdueController::class)
     ->middleware(['auth', 'verified', 'throttle:equipment-return-read'])->name('staff.equipment-overdue.index');

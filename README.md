@@ -50,6 +50,10 @@ Open **Receive assigned equipment returns** and record the units physically rece
 
 Under **Correct equipment receipts**, select the original return and enter how many units were actually received in good condition. Include a reason the borrower can read and a staff evidence reference. For example, correcting three good units to two adds one unit to the outstanding balance and reopens a closed loan. The borrower’s history shows both the original return and the correction. This workflow covers the good units on ordinary returns, including returns that also recorded damage.
 
+### Reviewing equipment shortages (US-18)
+
+Open **Review equipment shortages** to see which pending or approved reservations overlap a shortage in an assigned pool. Choose a pool and a Manila week. For the current week, the report shows only current and upcoming intervals. Each interval shows how many units the pool is short and lists the affected reservations with their pickup times and requested quantities. For example, two reservations requesting five units between them when four are usable share a one-unit shortfall. The screen requires both `reservation.view-assigned` and `equipment.reconcile-assigned` on the pool.
+
 ### Overdue equipment (US-17)
 
 Open **View overdue equipment** on the dashboard to see overdue loans for pools where you have the `overdue.view-assigned` permission and an active matching assignment. A loan first appears after its due time in Manila if any released units are still outstanding. The oldest due loans appear first. A missing unit stays in that count until received. Once every unit has been received, the loan leaves the list even if a damaged unit still needs repair.
