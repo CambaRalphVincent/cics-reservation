@@ -258,14 +258,17 @@ class EquipmentReservationService
             'group_id' => (string) $group->id, 'occurrence_id' => (string) $occurrence->id, 'loan_id' => (string) $loan->id,
             'released_qty' => $quantity, 'released_at' => $releasedAt, 'due_at' => $occurrence->ends_at,
         ];
+        $auditKey = (string) Str::uuid();
         DB::table('audit_events')->insert([
-            'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
+            'event_key' => $auditKey, 'actor_id' => $actorId, 'subject_type' => 'reservation_group', 'subject_id' => $group->id,
             'event_type' => 'equipment.released',
             'before' => json_encode(['occurrence_id' => (string) $occurrence->id, 'loan_id' => null], JSON_THROW_ON_ERROR),
             'after' => json_encode([...$result, 'resource_id' => (string) $group->resource_id,
                 'released_by' => $actorId, 'actor_name' => $custodian->name], JSON_THROW_ON_ERROR),
             'reason' => null, 'recorded_at' => $releasedAt,
         ]);
+        $this->queueStatusNotice($group, $auditKey, 'equipment.released:'.$occurrence->id,
+            ['public_reference' => $group->public_reference], $result['occurrence_id']);
 
         return $result;
     }

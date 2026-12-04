@@ -56,7 +56,7 @@ class EquipmentReleaseTest extends TestCase
             'idempotency_key' => $form['idempotency_key']]);
         $this->assertDatabaseCount('custody_receipts', 0);
         $this->assertEquals(2, $service->availability($f['requester'], $f['window'])['available_qty']);
-        $this->assertDatabaseCount('notification_outbox', 2);
+        $this->assertDatabaseCount('notification_outbox', 3);
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
         $this->get($show)->assertOk()->assertSee('Released')->assertDontSee('name="confirm_release"', false);
 

@@ -36,7 +36,7 @@ Use a configured equipment pool, an eligible requester, and separate staff with 
 
 1. Open **View equipment availability** on the requester dashboard. Select a pool, pickup and return times, and quantity. Preview the available units and submit. The Pending request holds that quantity for the interval.
 2. As the assigned reviewer, open **Review assigned equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
-3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Units on loan continue to count as outstanding past the due time.
+3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
 
 ### Uncollected equipment pickups (US-14 AC3)
 

@@ -244,13 +244,17 @@ trait ReservationSubmissionSupport
             'after' => json_encode([...$this->eventSnapshot($group), ...$evidence], JSON_THROW_ON_ERROR),
             'reason' => $reason, 'recorded_at' => $timestamp,
         ]);
-        $audit = DB::table('audit_events')->where('event_key', $key)->firstOrFail();
+        $this->queueStatusNotice($group, $key, $event.':'.$group->id.':'.$group->version, $this->result($group));
+    }
+
+    private function queueStatusNotice(object $group, string $auditKey, string $logicalKey, array $payload, ?string $occurrenceId = null): void
+    {
+        $audit = DB::table('audit_events')->where('event_key', $auditKey)->firstOrFail(['id', 'event_type', 'recorded_at']);
         DB::table('notification_outbox')->insert([
             'recipient_id' => $group->requester_id, 'audit_event_id' => $audit->id, 'group_id' => $group->id,
-            'occurrence_id' => null, 'kind' => $event,
-            'logical_key' => $event.':'.$group->id.':'.$group->version,
-            'payload' => json_encode($this->result($group), JSON_THROW_ON_ERROR),
-            'due_at' => $timestamp, 'attempts' => 0, 'delivery_state' => 'pending',
+            'occurrence_id' => $occurrenceId, 'kind' => $audit->event_type, 'logical_key' => $logicalKey,
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'due_at' => $audit->recorded_at, 'attempts' => 0, 'delivery_state' => 'pending',
             'claimed_at' => null, 'delivered_at' => null, 'last_error' => null,
         ]);
     }
