@@ -2,6 +2,20 @@
     <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800">{{ __($noShow ? 'Review closed pickup windows' : 'Assigned equipment pickups') }}</h2></x-slot>
 
     <div class="py-10 px-4"><div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow-sm space-y-6">
+        @unless ($noShow)
+            <form method="get" action="{{ route('staff.equipment-releases.index') }}" role="search" class="space-y-2">
+                <x-input-label for="reservation-reference" :value="__('Reservation reference from the request letter')" />
+                <div class="flex flex-wrap items-center gap-3">
+                    <x-text-input id="reservation-reference" name="reference" type="search" :value="$reference"
+                        maxlength="36" autocomplete="off" spellcheck="false" required class="w-full sm:w-96" />
+                    <x-primary-button>{{ __('Find pickup') }}</x-primary-button>
+                    @if ($reference !== null)
+                        <a href="{{ route('staff.equipment-releases.index') }}" class="text-indigo-700 underline">{{ __('Show all assigned pickups') }}</a>
+                    @endif
+                </div>
+            </form>
+        @endunless
+
         <ul class="divide-y">
             @forelse ($occurrences as $record)
                 @php
@@ -20,7 +34,11 @@
                     @endif
                 </li>
             @empty
-                <li class="py-4">{{ __($noShow ? 'No closed pickup windows await review.' : 'No approved pickups to display for your assigned equipment.') }}</li>
+                @if ($reference !== null)
+                    <li class="py-4">{{ __('No matching assigned pickup.') }}</li>
+                @else
+                    <li class="py-4">{{ __($noShow ? 'No closed pickup windows await review.' : 'No approved pickups to display for your assigned equipment.') }}</li>
+                @endif
             @endforelse
         </ul>
         {{ $occurrences->links() }}

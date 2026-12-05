@@ -40,6 +40,8 @@ Use a configured equipment pool, an eligible requester, and separate staff with 
 2. As the assigned reviewer, open **Review assigned equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
 3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
 
+On **Release assigned equipment** or **Receive assigned equipment returns**, enter the full reservation reference from the request letter to find a pickup or an outstanding return in your assigned pools. Open the matching occurrence to review it. Handover and receipt each require a separate confirmation. After a partial return, the same reference still finds the outstanding loan.
+
 ### Uncollected equipment pickups (US-14 AC3)
 
 If an approved pickup window closes before handover, open **Review closed pickup windows**, enter the reason, and confirm non-collection. The borrower can see the outcome in the reservation history. [Pickup verification](VERIFICATION_HISTORY.md#uncollected-equipment-pickups-us-14-ac3)

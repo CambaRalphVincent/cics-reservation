@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\EquipmentBookingFixtures as Equipment;
+use Tests\Support\RoomBookingFixtures as Bookings;
 use Tests\Support\RoomDecisionFixtures as Assignments;
 use Tests\TestCase;
 
@@ -29,6 +30,7 @@ class EquipmentReturnTest extends TestCase
         $f = Equipment::releasedForReturn();
         $this->travelTo(CarbonImmutable::parse('2026-11-27 11:16:10', 'Asia/Manila'));
         $queue = route('staff.equipment-returns.index');
+        $lookup = route('staff.equipment-returns.index', ['reference' => $f['reference']]);
         $show = route('staff.equipment-returns.show', $f['occurrence']);
         $store = route('staff.equipment-returns.store', $f['occurrence']);
         $this->actingAs($f['receiver'])->get(route('dashboard'))->assertOk()->assertSee($queue);
@@ -48,6 +50,7 @@ class EquipmentReturnTest extends TestCase
         $this->assertDatabaseCount('inventory_events', 0);
         $this->assertEquals(4, $availability());
         $this->get($queue)->assertOk()->assertSee($f['reference']);
+        $this->get($lookup)->assertOk()->assertSee($show);
         $this->assertBorrowerBalance($f, 2, 0, 1);
 
         $this->actingAs($f['receiver']);
@@ -69,9 +72,40 @@ class EquipmentReturnTest extends TestCase
         $this->assertSame(2, DB::table('audit_events')->where('subject_id', $f['group'])->where('actor_id', $f['receiver']->id)
             ->where('event_type', 'equipment.returned')->count());
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get($lookup)->assertOk()->assertSeeText('No matching outstanding return.')->assertDontSee($show);
         $this->get($show)->assertOk()->assertSee('The loan is open.')->assertDontSee('name="good_qty"', false);
         $this->assertBorrowerBalance($f, 2, 1, 0);
         $this->actingAs($f['custodian'])->get(route('reservations.show', $f['group']))->assertNotFound();
+    }
+
+    public function test_reference_lookup_narrows_the_outstanding_returns_without_recording_a_receipt(): void
+    {
+        $f = Equipment::releasedForReturn();
+        $otherReference = (string) Str::uuid();
+        [, $otherOccurrence] = Bookings::storedGroup($f, [
+            'resource_id' => $f['pool'], 'decision_state' => 'approved', 'public_reference' => $otherReference,
+        ], ['state' => 'approved', 'starts_at' => '2026-11-27 02:15:00', 'ends_at' => '2026-11-27 03:15:00']);
+        DB::table('equipment_loans')->insert([
+            'occurrence_id' => $otherOccurrence, 'released_by' => $f['custodian']->id, 'released_qty' => 1,
+            'released_at' => '2026-11-27 02:15:00', 'due_at' => '2026-11-27 03:15:00',
+        ]);
+        $queue = 'staff.equipment-returns.index';
+        $show = route('staff.equipment-returns.show', $f['occurrence']);
+        $before = Bookings::state();
+
+        $this->actingAs($f['receiver'])->get(route($queue))->assertOk()
+            ->assertSeeText($f['reference'])->assertSeeText($otherReference);
+        $this->get(route($queue, ['reference' => strtoupper($f['reference'])]))->assertOk()
+            ->assertSee($show)->assertSeeText($f['reference'])->assertDontSeeText($otherReference);
+
+        foreach (['', substr($f['reference'], 0, 8), [$f['reference']], (string) Str::uuid()] as $miss) {
+            $response = $this->get(route($queue, ['reference' => $miss]))->assertOk()->assertSeeText('No matching outstanding return.');
+            $this->assertCount(0, $response->viewData('records'));
+        }
+
+        $this->assertSame($before, Bookings::state());
+        $this->assertDatabaseCount('equipment_loans', 2);
+        $this->assertDatabaseCount('custody_receipts', 0);
     }
 
     #[DataProvider('singleFullReturns')]
@@ -97,6 +131,7 @@ class EquipmentReturnTest extends TestCase
     {
         $f = Equipment::releasedForReturn();
         $queue = route('staff.equipment-returns.index');
+        $lookup = route('staff.equipment-returns.index', ['reference' => $f['reference']]);
         $show = route('staff.equipment-returns.show', $f['occurrence']);
         $preview = route('staff.equipment-returns.preview', $f['occurrence']);
         $input = ['good_qty' => '1', 'damaged_qty' => '0', 'condition_notes' => 'Good.'];
@@ -109,13 +144,16 @@ class EquipmentReturnTest extends TestCase
         $this->actingAs($other)->get($show)->assertRedirect(route('verification.notice'));
         $other->markEmailAsVerified();
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get($lookup)->assertOk()->assertSeeText('No matching outstanding return.')->assertDontSee($show);
         $this->get($show)->assertNotFound();
         $this->post($preview, $input)->assertNotFound();
 
         $this->actingAs($f['custodian'])->get($queue)->assertForbidden();
+        $this->get($lookup)->assertForbidden();
         $this->get($show)->assertNotFound();
         Assignments::assign($f['requester'], $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
         $this->actingAs($f['requester'])->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get($lookup)->assertOk()->assertSeeText('No matching outstanding return.')->assertDontSee($show);
         $this->get($show)->assertNotFound();
         $this->post($preview, $input)->assertNotFound();
         $this->assertDatabaseCount('custody_receipts', 0);
