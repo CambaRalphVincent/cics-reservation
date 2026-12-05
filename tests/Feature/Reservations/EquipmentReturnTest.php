@@ -238,7 +238,8 @@ class EquipmentReturnTest extends TestCase
         $preview = $response->viewData('preview');
         $this->assertEquals($before, $preview['outstanding_before']);
         $this->assertEquals($after, $preview['outstanding_after']);
-        $response->assertSee($notes)->assertSee('name="confirm_return"', false);
+        $response->assertSeeTextInOrder(['Outstanding quantity', (string) $before, 'Outstanding after this return', (string) $after])
+            ->assertSee($notes)->assertSee('name="confirm_return"', false);
         $key = $response->viewData('idempotencyKey');
         $this->assertTrue(Str::isUuid($key));
 

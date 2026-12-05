@@ -8,13 +8,43 @@ For current instructions, use the [application README](README.md), [Windows quic
 
 | Topic | Records |
 |---|---|
-| Localhost demo | [Dashboard and requester statuses](#localhost-dashboard-and-requester-statuses) |
+| Localhost demo | [Dashboard and requester statuses](#localhost-dashboard-and-requester-statuses) · [Custodian return and closure screens](#custodian-return-and-closure-screens) |
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
 | Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) / [Closed email (US-19)](#equipment-loan-closure-notification-us-19) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Custodian return and closure screens
+
+On 4 December 2026 the owner ran the EquipmentReturnTest, EquipmentMissingTest and EquipmentLoanResolutionTest feature classes against both database profiles.
+
+| Profile | Passed | Assertions | Duration |
+|---|---:|---:|---:|
+| In-memory SQLite | 45 | 468 | 4.75 s |
+| Disposable MySQL | 45 | 468 | 13.82 s |
+
+The return preview showed the current and projected outstanding quantities. Receiving every unit left the loan open. With an unresolved condition issue, the closure page explained the blocker and withheld the preview action. The tests also covered missing-unit recovery, pool-specific access and receipt replay.
+
+A separate Chrome layout check rendered 14 synthetic return, closure and repair scenarios at 1440 × 900 and 390 × 844. All 28 combinations fit the viewport without horizontal scrolling.
+
+### Custodian browser rehearsal on 4 December 2026
+
+On localhost the custodian reviewed a receipt for one of three Rehearsal Laptops in good condition. The preview showed three outstanding and projected two. After confirmation the return screen showed one received in good condition and two outstanding. The next preview showed that receiving the remaining two in good condition would bring the balance to zero.
+
+The closure preview showed **Open** with zero outstanding and zero unresolved condition issues. After the custodian confirmed closure, the page showed **Closed** and a closure time of 27 November 2026 at 10:22:53 Manila on the rehearsal clock.
+
+The borrower saw an **Approved** reservation and a **Closed** loan. All three laptops were returned in good condition, with zero outstanding, damaged or reported missing. The history attributed both receipts to Rehearsal Custodian. The first recorded one laptop at 10:20:57 Manila and the second recorded two at 10:21:29, followed by closure at 10:22:53. The newest email notice was **Loan closed**, marked **Queued for sending**.
+
+### Missing units on the ordinary return preview
+
+On 5 December 2026 the owner reran the three custody feature classes after the missing-unit count was restored to the ordinary return preview. With three units outstanding and one reported missing, previewing a return of two good units displayed one reported missing and one outstanding after the return. The preview left the receipt count at zero.
+
+| Profile | Passed | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|
+| In-memory SQLite | 46 | 474 | 39.62 s | 0 |
+| Disposable MySQL | 46 | 474 | 14.87 s | 0 |
 
 ## Localhost dashboard and requester statuses
 
