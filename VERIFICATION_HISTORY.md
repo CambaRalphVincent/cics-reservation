@@ -8,6 +8,7 @@ For current instructions, use the [application README](README.md), [Windows quic
 
 | Topic | Records |
 |---|---|
+| Submission | [Full regression on 5 December 2026](#submission-regression-on-5-december-2026) |
 | Localhost demo | [Dashboard and requester statuses](#localhost-dashboard-and-requester-statuses) · [Custodian return and closure screens](#custodian-return-and-closure-screens) |
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
@@ -15,6 +16,17 @@ For current instructions, use the [application README](README.md), [Windows quic
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Submission regression on 5 December 2026
+
+On 5 December 2026 the owner supplied the full Pest regression results after merging PR #14. The preceding Git output showed a clean checkout of `main` at `abb3689`. Both terminal excerpts begin partway through the test list and include the final totals, durations and exit codes. The Git output identifies the revision separately.
+
+| Profile | Passed | Skipped | Assertions | Duration | Exit code |
+|---|---:|---:|---:|---:|---:|
+| In-memory SQLite (`phpunit.xml`) | 832 | 70 | 7,559 | 70.72 s | 0 |
+| Disposable MySQL (`phpunit.mysql.xml`) | 902 | 0 | 8,696 | 624.27 s | 0 |
+
+Both profiles selected 902 tests. All 70 cases skipped on SQLite passed on MySQL, matched by test class and name. The [missing-unit return preview regression](#missing-units-on-the-ordinary-return-preview) passed on both profiles.
 
 ## Custodian return and closure screens
 
