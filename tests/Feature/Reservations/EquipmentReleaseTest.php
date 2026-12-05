@@ -7,6 +7,7 @@ use App\Services\EquipmentReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\EquipmentBookingFixtures as Equipment;
 use Tests\Support\RoomBookingFixtures as Bookings;
@@ -58,6 +59,8 @@ class EquipmentReleaseTest extends TestCase
         $this->assertEquals(2, $service->availability($f['requester'], $f['window'])['available_qty']);
         $this->assertDatabaseCount('notification_outbox', 3);
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get(route('staff.equipment-releases.index', ['reference' => $f['reference']]))->assertOk()
+            ->assertSeeText('No matching assigned pickup.')->assertDontSee($show);
         $this->get($show)->assertOk()->assertSee('Released')->assertDontSee('name="confirm_release"', false);
 
         $this->atPickup('11:20:00');
@@ -66,6 +69,30 @@ class EquipmentReleaseTest extends TestCase
             ->assertSee('Equipment handover')->assertSee('Released quantity');
         $this->assertEquals(3, $owner->viewData('occurrences')->sole()->released_qty);
         $this->actingAs($f['custodian'])->get(route('reservations.show', $f['group']))->assertNotFound();
+    }
+
+    public function test_reference_lookup_narrows_the_assigned_pickups_without_recording_a_handover(): void
+    {
+        $f = Equipment::approvedForRelease();
+        $otherReference = (string) Str::uuid();
+        Bookings::storedGroup($f, ['resource_id' => $f['pool'], 'decision_state' => 'approved', 'public_reference' => $otherReference],
+            ['state' => 'approved', 'starts_at' => '2026-11-27 02:15:00', 'ends_at' => '2026-11-27 03:15:00']);
+        $queue = 'staff.equipment-releases.index';
+        $show = route('staff.equipment-releases.show', $f['occurrence']);
+        $before = Bookings::state();
+
+        $this->actingAs($f['custodian'])->get(route($queue))->assertOk()
+            ->assertSeeText($f['reference'])->assertSeeText($otherReference);
+        $this->get(route($queue, ['reference' => strtoupper($f['reference'])]))->assertOk()
+            ->assertSee($show)->assertSeeText($f['reference'])->assertDontSeeText($otherReference);
+
+        foreach (['', substr($f['reference'], 0, 8), [$f['reference']], (string) Str::uuid()] as $miss) {
+            $response = $this->get(route($queue, ['reference' => $miss]))->assertOk()->assertSeeText('No matching assigned pickup.');
+            $this->assertCount(0, $response->viewData('occurrences'));
+        }
+
+        $this->assertSame($before, Bookings::state());
+        $this->assertDatabaseCount('equipment_loans', 0);
     }
 
     public function test_retries_remain_actor_bound_and_only_the_first_release_writes_business_history(): void
@@ -168,6 +195,7 @@ class EquipmentReleaseTest extends TestCase
         $show = route('staff.equipment-releases.show', $f['occurrence']);
         $store = route('staff.equipment-releases.store', $f['occurrence']);
         $queue = route('staff.equipment-releases.index');
+        $lookup = route('staff.equipment-releases.index', ['reference' => $f['reference']]);
         $before = Bookings::state();
         $command = Equipment::releaseCommand();
         $this->get($show)->assertRedirect(route('login'));
@@ -178,15 +206,18 @@ class EquipmentReleaseTest extends TestCase
         $this->actingAs($staff)->post($store, $command)->assertRedirect(route('verification.notice'));
         $staff->markEmailAsVerified();
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get($lookup)->assertOk()->assertSeeText('No matching assigned pickup.')->assertDontSee($show);
         $this->get($show)->assertNotFound();
         $this->post($store, $command)->assertNotFound();
         $this->actingAs($f['reviewer'])->get($queue)->assertForbidden();
+        $this->get($lookup)->assertForbidden();
         $this->post($store, $command)->assertNotFound();
         Assignments::assign($f['reviewer'], $f['pool'], ['equipment.release-assigned']);
         $f['reviewer']->revokePermissionTo('equipment.release-assigned');
         $this->post($store, $command)->assertNotFound();
         Assignments::assign($f['requester'], $f['pool'], ['reservation.view-assigned', 'equipment.release-assigned']);
-        $this->actingAs($f['requester'])->get($show)->assertNotFound();
+        $this->actingAs($f['requester'])->get($lookup)->assertOk()->assertSeeText('No matching assigned pickup.')->assertDontSee($show);
+        $this->get($show)->assertNotFound();
         $this->post($store, $command)->assertForbidden();
         $this->assertSame($before, Bookings::state());
         $this->assertDatabaseCount('equipment_loans', 0);

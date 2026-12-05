@@ -7,6 +7,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 abstract class ReservationFormController extends Controller
 {
@@ -17,6 +18,26 @@ abstract class ReservationFormController extends Controller
         $query->selectSub((clone $receipts)->selectRaw('COALESCE(SUM(good_delta), 0)'), 'returned_good')
             ->selectSub($receipts->selectRaw('COALESCE(SUM(damaged_delta), 0)'), 'returned_damaged')
             ->selectSub(EquipmentMissingBalance::missingForLoan(), 'missing_qty');
+    }
+
+    /** Filter an already scoped reservation group query. Null means the full queue was requested. */
+    protected function filterByPublicReference(Request $request, Builder $query): ?string
+    {
+        if (! $request->query->has('reference')) {
+            return null;
+        }
+
+        $reference = $request->query('reference');
+        if (! Str::isUuid($reference)) {
+            $query->whereRaw('1 = 0');
+
+            return '';
+        }
+
+        $reference = strtolower($reference);
+        $query->where('g.public_reference', $reference);
+
+        return $reference;
     }
 
     protected function choices(Request $request, string $kind): array

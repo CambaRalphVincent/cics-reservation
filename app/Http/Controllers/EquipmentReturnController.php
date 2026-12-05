@@ -18,12 +18,14 @@ class EquipmentReturnController extends EquipmentLoanController
         $pools = $this->access->receivablePools($actor);
         abort_unless($pools !== null && (clone $pools)->exists(), 403);
 
-        $records = $this->assignedLoans($actor, $pools)->whereNull('loan.closed_at')
+        $query = $this->assignedLoans($actor, $pools)->whereNull('loan.closed_at')
             ->where('loan.released_qty', '>', DB::table('custody_receipts')
-                ->whereColumn('loan_id', 'loan.id')->selectRaw('COALESCE(SUM(good_delta + damaged_delta), 0)'))
-            ->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request));
+                ->whereColumn('loan_id', 'loan.id')->selectRaw('COALESCE(SUM(good_delta + damaged_delta), 0)'));
+        $reference = $this->filterByPublicReference($request, $query);
+        $records = $query->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))
+            ->appends(['reference' => $reference]);
 
-        return view('equipment-returns.index', ['records' => $records]);
+        return view('equipment-returns.index', ['records' => $records, 'reference' => $reference]);
     }
 
     public function show(Request $request, string $occurrence)

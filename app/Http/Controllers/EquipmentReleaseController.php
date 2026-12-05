@@ -36,9 +36,12 @@ class EquipmentReleaseController extends ReservationFormController
             $query->where('o.ends_at', '>', RoomBookingPolicy::stamp($now));
         }
 
+        $reference = $noShow ? null : $this->filterByPublicReference($request, $query);
+        $occurrences = $query->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))
+            ->appends(['reference' => $reference]);
+
         return view('equipment-releases.index', [
-            'occurrences' => $query->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request)),
-            'now' => $now, 'noShow' => $noShow,
+            'occurrences' => $occurrences, 'reference' => $reference, 'now' => $now, 'noShow' => $noShow,
         ]);
     }
 
