@@ -112,7 +112,9 @@ class EquipmentLoanResolutionTest extends TestCase
         $closer = User::factory()->create();
         Assignments::assign($closer, $f['pool'], ['reservation.view-assigned', 'equipment.close-assigned']);
         $this->actingAs($closer)->get($repair)->assertNotFound();
-        $this->get($closure)->assertOk()->assertSee($f['reference']);
+        $this->get($closure)->assertOk()->assertSee($f['reference'])
+            ->assertSeeText('Resolve the open condition issues before closing this loan.')
+            ->assertDontSeeText('Preview loan closure');
         $this->post(route('staff.equipment-closures.preview', $f['occurrence']))->assertConflict();
     }
 

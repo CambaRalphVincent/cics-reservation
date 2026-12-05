@@ -3,6 +3,7 @@
 This guide is for teammates working on the classroom demonstration. Start with
 [README.md](README.md) for project status and setup, then use
 [TESTING.md](TESTING.md) for the test environments and manual checks.
+For custodian screens, use the [localhost demo UI design guide](UI_DESIGN.md).
 [AGENTS.md](AGENTS.md) governs coding-agent work. Git operations and database
 tests remain human-run; an assistant may prepare changes and explain commands.
 

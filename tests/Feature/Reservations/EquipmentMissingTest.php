@@ -69,6 +69,26 @@ class EquipmentMissingTest extends TestCase
         $this->assertDatabaseCount('equipment_missing_recoveries', 1);
     }
 
+    public function test_ordinary_return_preview_shows_how_many_outstanding_units_are_reported_missing(): void
+    {
+        $f = Equipment::releasedForMissingReview();
+        $actor = $f['receiver'];
+        $occurrence = $f['occurrence'];
+        $service = app(EquipmentReservationService::class);
+        $missing = $service->previewMissing($actor, $occurrence, Equipment::missingInput(1));
+        $service->observeMissing($actor, $occurrence, Equipment::reviewedCustodyCommand($missing));
+
+        $response = $this->actingAs($actor)->post(route('staff.equipment-returns.preview', $occurrence), [
+            'good_qty' => '2', 'damaged_qty' => '0', 'condition_notes' => 'Two units received in good condition.',
+        ])->assertOk()->assertSee('name="confirm_return"', false);
+
+        $text = strip_tags($response->getContent());
+        $this->assertMatchesRegularExpression('/Outstanding quantity\s*3\b/', $text);
+        $this->assertMatchesRegularExpression('/Reported missing\s*1\b/', $text);
+        $this->assertMatchesRegularExpression('/Outstanding after this return\s*1\b/', $text);
+        $this->assertDatabaseCount('custody_receipts', 0);
+    }
+
     public function test_ordinary_returns_limit_unflagged_units_and_only_link_to_recovery_for_assigned_condition_staff(): void
     {
         $f = Equipment::releasedForMissingReview();

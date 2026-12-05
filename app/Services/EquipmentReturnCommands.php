@@ -72,7 +72,7 @@ trait EquipmentReturnCommands
                     'missing_after' => $missing['total'] - $received, 'remaining_issue_qty' => $missing['selected'] - $received];
             }
             if (! $confirm) {
-                return [...$result, 'input' => $data, 'versions' => $versions];
+                return [...$result, 'missing_before' => $missing['total'], 'input' => $data, 'versions' => $versions];
             }
 
             if ($remaining === 0) {
