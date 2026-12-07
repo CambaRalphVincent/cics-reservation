@@ -6,6 +6,7 @@ use App\Http\Requests\MembershipDecisionRequest;
 use App\Models\User;
 use App\Services\MembershipAccess;
 use App\Services\MembershipService;
+use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,10 @@ class MembershipController extends Controller
         $userId = $request->query('user_id', '');
         $affiliationId = $request->query('affiliation_id', '');
         abort_unless(is_string($userId) && is_string($affiliationId), 422);
+        $accountSearch = $request->query('account_search') ?? '';
+        abort_unless(is_string($accountSearch) && Str::length($accountSearch) <= 255, 422);
+        $accountSearch = trim($accountSearch);
+        $usersCursor = $this->cursor($request, 'users_cursor');
 
         // A failed review belongs to its exact pair, never to a newly selected account or affiliation.
         $useOldInput = ! $request->boolean('fresh')
@@ -82,8 +87,8 @@ class MembershipController extends Controller
             && $this->coherentIdentity($target) && $this->coherentCatalog($affiliation);
 
         return view('memberships.create', [
-            'users' => $this->users()->select(['id', 'name', 'email'])
-                ->orderBy('id')->cursorPaginate(20, ['*'], 'users_cursor', $this->cursor($request, 'users_cursor'))->withQueryString(),
+            'users' => $target === null ? $this->accountChoices($accountSearch, $usersCursor) : null,
+            'accountSearch' => $accountSearch,
             'affiliations' => DB::table('affiliations')->select(['id', 'name', 'kind'])
                 ->where('active', true)->orderBy('id')->cursorPaginate(20, ['*'], 'affiliations_cursor', $this->cursor($request, 'affiliations_cursor'))->withQueryString(),
             'target' => $target, 'affiliation' => $affiliation,
@@ -179,6 +184,17 @@ class MembershipController extends Controller
 
         return redirect()->route('memberships.show', ['membership' => $membership])
             ->with('status', $result['replayed'] ? 'membership-replayed' : 'membership-recorded');
+    }
+
+    private function accountChoices(string $search, ?Cursor $cursor): CursorPaginator
+    {
+        $users = $this->users()->select(['id', 'name', 'email']);
+        if ($search !== '') {
+            $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $users->whereRaw("(LOWER(name) LIKE LOWER(?) ESCAPE '!' OR LOWER(email) LIKE LOWER(?) ESCAPE '!')", [$pattern, $pattern]);
+        }
+
+        return $users->orderBy('id')->cursorPaginate(20, ['*'], 'users_cursor', $cursor)->withQueryString();
     }
 
     private function users(): Builder

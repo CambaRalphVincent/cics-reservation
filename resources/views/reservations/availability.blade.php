@@ -22,11 +22,13 @@
                 <a class="availability-back" href="{{ route('availability.rooms', $listQuery) }}">
                     <span aria-hidden="true">←</span> {{ __('Choose another room') }}
                 </a>
-                <div class="room-heading">
+                <div class="availability-heading">
                     <h1>{{ $room['label'] }}</h1>
-                    <a class="availability-button" href="{{ route('reservations.create', ['resource_id' => $room['id']]) }}">
-                        {{ __('Request this room') }}
-                    </a>
+                    @if ($canStartRequest)
+                        <a class="availability-button" href="{{ route('reservations.create', ['resource_id' => $room['id']]) }}">
+                            {{ __('Request this room') }}
+                        </a>
+                    @endif
                 </div>
 
                 <section class="room-week" aria-labelledby="room-week-heading">

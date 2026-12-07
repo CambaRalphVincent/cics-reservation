@@ -27,6 +27,12 @@ Keep the words visible wherever color signals a decision. Use green for **Approv
 | **Loan status** | Whether equipment has been checked out and the loan is open or closed | **Open** with **0 outstanding** means all units were received and the custodian still needs to close the loan. |
 | **Email delivery** | How far a particular notice has progressed | **Loan closed** names the notice. **Queued for sending** is its delivery state. **Accepted by mail service** records transport acceptance. |
 
+## Affiliation memberships
+
+Use **Staff → Memberships** to open the pending, confirmed, or withdrawn list. On **Add membership**, administrators can search all accounts by part of a name or email address. Each result shows the full email so people with the same name can be distinguished. Adding a membership creates a pending record. The administrator reviews the account and affiliation before recording a decision.
+
+Display confirmation and withdrawal dates in Manila time in both the current record and its history. Store the original timestamps in UTC.
+
 ## Equipment return
 
 1. Lead with **Outstanding quantity**. Keep released, returned in good condition, returned damaged, and the Manila due time together. Units reported missing are included in outstanding. Guide staff with recovery access to **Recover missing equipment** when receiving those units.
