@@ -3,6 +3,9 @@
 
     <div class="py-10 px-4"><div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow-sm space-y-6">
         @unless ($noShow)
+            @if ($window === 'due')
+                <p>{{ __('Showing pickups due now.') }} <a class="text-indigo-700 underline" href="{{ route('staff.equipment-releases.index') }}">{{ __('Show all assigned pickups') }}</a></p>
+            @endif
             <form method="get" action="{{ route('staff.equipment-releases.index') }}" role="search" class="space-y-2">
                 <x-input-label for="reservation-reference" :value="__('Reservation reference from the request letter')" />
                 <div class="flex flex-wrap items-center gap-3">
@@ -48,7 +51,11 @@
                 @if ($reference !== null)
                     <li class="py-4">{{ __('No matching assigned pickup.') }}</li>
                 @else
-                    <li class="py-4">{{ __($noShow ? 'No closed pickup windows await review.' : 'No approved pickups to display for your assigned equipment.') }}</li>
+                    <li class="py-4">{{ __(match ($window) {
+                        'closed' => 'No closed pickup windows await review.',
+                        'due' => 'No assigned pickups are due now.',
+                        default => 'No approved pickups to display for your assigned equipment.',
+                    }) }}</li>
                 @endif
             @endforelse
         </ul>

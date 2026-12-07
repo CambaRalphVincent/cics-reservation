@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +45,56 @@ class EquipmentDecisionAccess
     public function releasablePools(User $actor): ?Builder
     {
         return $this->custodyPools($actor, self::RELEASE);
+    }
+
+    public function assignedPickupOccurrences(User $actor, Builder $pools): Builder
+    {
+        return DB::table('reservation_occurrences as o')
+            ->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
+            ->join('resources as pool', 'pool.id', '=', 'g.resource_id')
+            ->leftJoin('equipment_loans as loan', 'loan.occurrence_id', '=', 'o.id')
+            ->leftJoin('equipment_no_shows as missed', 'missed.occurrence_id', '=', 'o.id')
+            ->whereIn('g.resource_id', $pools)->where('g.requester_id', '<>', $actor->getRawOriginal('id'))
+            ->where('g.decision_state', 'approved')->where('o.state', 'approved')
+            ->whereNotExists(fn (Builder $other) => $other->select('id')->from('reservation_occurrences as other')
+                ->whereColumn('other.group_id', 'o.group_id')->whereColumn('other.id', '<>', 'o.id'))
+            ->select('o.id as id', 'o.starts_at', 'o.ends_at', 'g.public_reference', 'g.requested_qty', 'pool.label');
+    }
+
+    public function pickupQueue(User $actor, Builder $pools, string $window, CarbonImmutable $now): Builder
+    {
+        $query = $this->assignedPickupOccurrences($actor, $pools)
+            ->whereNull('loan.id')->whereNull('missed.occurrence_id');
+        $stamp = RoomBookingPolicy::stamp($now);
+        if ($window === 'all') {
+            return $query->where('o.ends_at', '>', $stamp);
+        }
+
+        // A pickup closes at the earliest of grace expiry, scheduled return, or that day's desk close.
+        $rules = EquipmentBookingPolicy::rules();
+        $local = $now->setTimezone($rules['timezone']);
+        $deskClose = $local->setTimeFromTimeString($rules['handoff_close']);
+        $closedDaysEnd = RoomBookingPolicy::stamp($local->lt($deskClose) ? $local->startOfDay() : $local->addDay()->startOfDay());
+        $graceBoundary = RoomBookingPolicy::stamp($now->subMinutes(EquipmentBookingPolicy::PICKUP_GRACE_MINUTES));
+        $closed = static fn (Builder $period) => $period->where('o.starts_at', '<=', $graceBoundary)
+            ->orWhere('o.ends_at', '<=', $stamp)->orWhere('o.starts_at', '<', $closedDaysEnd);
+        if ($window === 'closed') {
+            return $query->where($closed);
+        }
+
+        if (! $local->isWeekday() || $local->format('H:i') < $rules['handoff_open'] || $local->gte($deskClose)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        // A later exception replaces its predecessor only within the same applicable term and pool.
+        $calendar = static fn (string $alias) => DB::table("calendar_exceptions as {$alias}")->select("{$alias}.id")
+            ->whereColumn("{$alias}.term_id", 'g.term_id')
+            ->where(fn (Builder $scope) => $scope->whereNull("{$alias}.resource_id")->orWhereColumn("{$alias}.resource_id", 'g.resource_id'));
+        $closures = $calendar('closure')->whereIn('closure.kind', ['holiday', 'closure'])
+            ->where('closure.starts_at', '<=', $stamp)->where('closure.ends_at', '>', $stamp)
+            ->whereNotExists($calendar('replacement')->whereColumn('replacement.supersedes_id', 'closure.id'));
+
+        return $query->where('o.starts_at', '<=', $stamp)->whereNot($closed)->whereNotExists($closures);
     }
 
     public function noShowPools(User $actor): ?Builder

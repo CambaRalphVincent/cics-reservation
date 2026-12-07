@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Tests\Support\RoomBookingFixtures as Fixtures;
+use Tests\Support\RoomDecisionFixtures;
 use Tests\TestCase;
 
 class RoomReservationTest extends TestCase
@@ -77,7 +78,24 @@ class RoomReservationTest extends TestCase
         $this->get(route('reservations.show', (string) $group->id))->assertOk()->assertSee($fixture['input']['purpose'])
             ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertDontSeeText('Loan status')
             ->assertSeeTextInOrder(['Email delivery', 'Request submitted', 'Queued for sending'])->assertDontSeeText('reservation.submitted');
-        $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
+        $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference)
+            ->assertSeeText('New room request')->assertSeeText('New equipment request');
+    }
+
+    public function test_my_reservations_shows_new_request_links_to_staff_only_with_requester_eligibility_and_membership(): void
+    {
+        $f = Fixtures::make();
+        $result = $this->service()->submit($f['requester'], Fixtures::command($f));
+        RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
+        $this->actingAs($f['reviewer'])->get(route('reservations.index'))->assertOk()
+            ->assertSee(route('staff.room-decisions.index'))->assertDontSee($result['public_reference'])
+            ->assertDontSee(route('reservations.create'))->assertDontSee(route('equipment-reservations.create'))
+            ->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'));
+
+        RoomDecisionFixtures::assign($f['requester'], $f['room']);
+        $this->actingAs($f['requester'])->get(route('reservations.index'))->assertOk()
+            ->assertSee(route('staff.room-decisions.index'))->assertSee($result['public_reference'])
+            ->assertSee(route('reservations.create'))->assertSee(route('equipment-reservations.create'));
     }
 
     public function test_requester_sees_their_email_delivery_status_without_staff_diagnostics(): void
@@ -175,23 +193,30 @@ class RoomReservationTest extends TestCase
     public function test_current_identity_and_membership_are_rechecked_after_preview(string $change): void
     {
         $fixture = Fixtures::make();
+        // Another user's active membership must never keep this requester's booking links visible.
+        Fixtures::additionalRequester($fixture['reviewer'], $fixture['affiliation']);
         $command = Fixtures::command($fixture);
         match ($change) {
             'email' => DB::table('users')->where('id', $fixture['requester']->id)->update(['email_verified_at' => null]),
             'eligibility' => DB::table('users')->where('id', $fixture['requester']->id)->update(['eligibility_state' => 'withdrawn', 'eligibility_confirmed_by' => null, 'eligibility_confirmed_at' => null]),
+            'self-confirmed eligibility' => DB::table('users')->where('id', $fixture['requester']->id)->update(['eligibility_confirmed_by' => $fixture['requester']->id]),
             'membership' => DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['withdrawn_at' => now()->utc()->format('Y-m-d H:i:s.u')]),
+            'self-confirmed membership' => DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['confirmed_by' => $fixture['requester']->id]),
             'confirmation' => DB::table('user_affiliations')->where('id', $fixture['membership'])->update(['confirmed_by' => null, 'confirmed_at' => null]),
             'affiliation' => DB::table('affiliations')->where('id', $fixture['affiliation'])->update(['active' => false]),
         };
         Gate::before(fn () => true);
         $before = Fixtures::state();
         $this->assertStatus(403, fn () => $this->service()->submit($fixture['requester'], $command));
+        $this->actingAs($fixture['requester']->fresh())->get(route('reservations.index'))->assertOk()
+            ->assertDontSee(route('reservations.create'))->assertDontSee(route('equipment-reservations.create'))
+            ->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'));
         $this->assertSame($before, Fixtures::state());
     }
 
     public static function authorityChanges(): array
     {
-        return array_map(fn ($value) => [$value], ['email', 'eligibility', 'membership', 'confirmation', 'affiliation']);
+        return array_map(fn ($value) => [$value], ['email', 'eligibility', 'self-confirmed eligibility', 'membership', 'confirmation', 'self-confirmed membership', 'affiliation']);
     }
 
     public function test_another_requesters_membership_is_rejected(): void
@@ -350,7 +375,8 @@ class RoomReservationTest extends TestCase
         foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $route) {
             $this->get(route($route, $result['group_id']))->assertOk();
         }
-        $this->get(route('reservations.index'))->assertOk();
+        $this->get(route('reservations.index'))->assertOk()->assertSee($result['public_reference'])
+            ->assertDontSeeText('New room request')->assertDontSeeText('New equipment request');
         $this->get(route('reservations.create'))->assertRedirect(route('verification.notice'));
         $cancel = ['expected_version' => '0', 'reason' => 'Synthetic cancellation', 'idempotency_key' => (string) Str::uuid()];
         $this->post(route('reservations.cancel', $result['group_id']), $cancel)->assertRedirect(route('reservations.show', $result['group_id']));

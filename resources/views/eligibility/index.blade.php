@@ -16,13 +16,17 @@
                     <div>
                         <x-input-label for="state" :value="__('Eligibility state')" />
                         <select id="state" name="state" class="mt-1 border-gray-300 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-                            @foreach (['pending' => __('Pending'), 'confirmed' => __('Confirmed'), 'withdrawn' => __('Withdrawn')] as $value => $label)
+                            @foreach (['ready' => __('Ready for review'), 'pending' => __('All pending'), 'confirmed' => __('Confirmed'), 'withdrawn' => __('Withdrawn')] as $value => $label)
                                 <option value="{{ $value }}" @selected($state === $value)>{{ $label }}</option>
                             @endforeach
                         </select>
                     </div>
                     <x-primary-button>{{ __('Show accounts') }}</x-primary-button>
                 </form>
+
+                @if ($state === 'ready')
+                    <p class="text-sm text-gray-600">{{ __('Verified accounts waiting for your eligibility review. Your own account is excluded.') }}</p>
+                @endif
 
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-left text-sm">

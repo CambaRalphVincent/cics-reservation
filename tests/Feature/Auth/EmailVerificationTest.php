@@ -102,7 +102,7 @@ test('a verified pending account can view its dashboard without gaining eligibil
     $user = User::factory()->create(['eligibility_state' => 'pending']);
 
     $this->actingAs($user)->get('/dashboard')->assertOk()
-        ->assertSeeTextInOrder(['Requester eligibility', 'Pending approval', 'Your email is verified.'])
+        ->assertSeeTextInOrder(['Your reservations', 'Personal booking access', 'Pending approval', 'Your email is verified.'])
         ->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'));
 
     $this->assertSame('pending', $user->fresh()->eligibility_state);

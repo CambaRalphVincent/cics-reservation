@@ -28,19 +28,19 @@ class EquipmentReleaseController extends ReservationFormController
         abort_unless($pools !== null && (clone $pools)->exists(), 403);
 
         $now = CarbonImmutable::now('UTC');
-        $query = $this->assignedOccurrences($actor, $pools)
-            ->whereNull('loan.id')->whereNull('missed.occurrence_id');
-        if ($noShow) {
-            $this->closedPickupWindows($query, $now);
-        } else {
-            $query->where('o.ends_at', '>', RoomBookingPolicy::stamp($now));
-        }
+        $window = $noShow ? 'closed' : $request->query('window', 'all');
+        abort_unless($noShow || in_array($window, ['all', 'due'], true), 422);
+        $query = $this->access->pickupQueue($actor, $pools, $window, $now);
 
         $reference = $noShow ? null : $this->filterByCustodyReference($request, $query);
         $occurrences = $this->custodyQueuePage($request, $query, $reference);
 
+        if ($window === 'due') {
+            $occurrences->appends(['window' => 'due']);
+        }
+
         return response()->view('equipment-releases.index', [
-            'occurrences' => $occurrences, 'reference' => $reference, 'now' => $now, 'noShow' => $noShow,
+            'occurrences' => $occurrences, 'reference' => $reference, 'now' => $now, 'noShow' => $noShow, 'window' => $window,
         ], headers: $request->isMethod('post') ? ['Cache-Control' => 'private, no-store'] : []);
     }
 
@@ -97,25 +97,11 @@ class EquipmentReleaseController extends ReservationFormController
         return $noShow ? $this->access->noShowPools($actor) : $this->access->releasablePools($actor);
     }
 
-    private function closedPickupWindows(Builder $query, CarbonImmutable $now): void
-    {
-        // Apply the three WD-05 deadlines before pagination, including unresolved pickups from prior days.
-        $local = $now->setTimezone('Asia/Manila');
-        $deskClose = $local->setTimeFromTimeString(EquipmentBookingPolicy::rules()['handoff_close']);
-        $closedDaysEnd = $local->lt($deskClose) ? $local->startOfDay() : $local->addDay()->startOfDay();
-        $graceBoundary = RoomBookingPolicy::stamp($now->subMinutes(EquipmentBookingPolicy::PICKUP_GRACE_MINUTES));
-        $query->where(function (Builder $eligible) use ($graceBoundary, $now, $closedDaysEnd) {
-            $eligible->where('o.starts_at', '<=', $graceBoundary)
-                ->orWhere('o.ends_at', '<=', RoomBookingPolicy::stamp($now))
-                ->orWhere('o.starts_at', '<', RoomBookingPolicy::stamp($closedDaysEnd));
-        });
-    }
-
     private function review(User $actor, string $id, bool $noShow, array $problems = []): array
     {
         $pools = $this->pickupPools($actor, $noShow);
         abort_if($pools === null, 404);
-        $record = $this->assignedOccurrences($actor, $pools)->where('o.id', $id)
+        $record = $this->access->assignedPickupOccurrences($actor, $pools)->where('o.id', $id)
             ->addSelect('g.resource_id', 'g.term_id', 'g.version', 'g.snapshots->requester_name as borrower',
                 'loan.released_at', 'loan.released_qty', 'missed.recorded_at as no_show_at', 'missed.reason as no_show_reason')
             ->first();
@@ -139,19 +125,5 @@ class EquipmentReleaseController extends ReservationFormController
             'form' => ['expected_version' => (string) $record->version, 'expected_scope_revision' => (string) $scope->revision,
                 'expected_resource_version' => (string) $scope->resource_version, 'idempotency_key' => (string) Str::uuid()],
         ];
-    }
-
-    private function assignedOccurrences(User $actor, Builder $pools): Builder
-    {
-        return DB::table('reservation_occurrences as o')
-            ->join('reservation_groups as g', 'g.id', '=', 'o.group_id')
-            ->join('resources as pool', 'pool.id', '=', 'g.resource_id')
-            ->leftJoin('equipment_loans as loan', 'loan.occurrence_id', '=', 'o.id')
-            ->leftJoin('equipment_no_shows as missed', 'missed.occurrence_id', '=', 'o.id')
-            ->whereIn('g.resource_id', $pools)->where('g.requester_id', '<>', $actor->getRawOriginal('id'))
-            ->where('g.decision_state', 'approved')->where('o.state', 'approved')
-            ->whereNotExists(fn (Builder $other) => $other->select('id')->from('reservation_occurrences as other')
-                ->whereColumn('other.group_id', 'o.group_id')->whereColumn('other.id', '<>', 'o.id'))
-            ->select('o.id as id', 'o.starts_at', 'o.ends_at', 'g.public_reference', 'g.requested_qty', 'pool.label');
     }
 }

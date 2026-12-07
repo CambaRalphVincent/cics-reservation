@@ -170,9 +170,8 @@ trait ReservationSubmissionSupport
         $affiliation = $reference === null ? null : DB::table('affiliations')->where('id', $reference->affiliation_id)->lockForUpdate()->first();
         $membership = DB::table('user_affiliations')->where('id', $data['user_affiliation_id'])->lockForUpdate()->first();
         $resource = DB::table('resources')->where('id', $data['resource_id'])->lockForUpdate()->first();
-        abort_unless($user !== null && $user->hasVerifiedEmail() && $user->eligibility_state === 'confirmed'
-            && $user->eligibility_confirmed_by !== null && $user->eligibility_confirmed_at !== null
-            && (string) $user->eligibility_confirmed_by !== (string) $user->getKey(), 403, 'Current email verification and independent eligibility confirmation are required.');
+        abort_unless($user !== null && $user->hasVerifiedEmail() && $user->hasConfirmedRequesterEligibility(),
+            403, 'Current email verification and independent eligibility confirmation are required.');
         abort_unless($membership !== null && (string) $membership->id === $data['user_affiliation_id'] && (string) $membership->user_id === (string) $user->getKey()
             && $affiliation !== null && (string) $membership->affiliation_id === (string) $affiliation->id
             && $membership->confirmed_by !== null && $membership->confirmed_at !== null && $membership->withdrawn_at === null

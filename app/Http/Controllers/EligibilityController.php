@@ -18,13 +18,15 @@ class EligibilityController extends Controller
         abort_unless($access->allows($request->user()), 403);
 
         $state = $request->query('state', 'pending');
-        abort_unless(is_string($state) && in_array($state, ['pending', 'confirmed', 'withdrawn'], true), 422);
+        abort_unless(is_string($state) && in_array($state, ['ready', 'pending', 'confirmed', 'withdrawn'], true), 422);
+
+        $users = $state === 'ready'
+            ? $access->readyForReview($request->user())
+            : User::query()->where('eligibility_state', $state);
 
         return view('eligibility.index', [
             'state' => $state,
-            'users' => User::query()
-                ->select(['id', 'name', 'email', 'email_verified_at', 'eligibility_state'])
-                ->where('eligibility_state', $state)
+            'users' => $users->select(['id', 'name', 'email', 'email_verified_at', 'eligibility_state'])
                 ->orderBy('id')
                 ->cursorPaginate(20)
                 ->withQueryString(),

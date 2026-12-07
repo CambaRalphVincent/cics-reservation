@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +28,23 @@ class RoomDecisionAccess
     public function canOpenQueue(User $actor): bool
     {
         return $this->viewableRooms($actor)?->exists() ?? false;
+    }
+
+    public static function requestsInState(Builder $resources, string $state, CarbonImmutable $now): Builder
+    {
+        $query = DB::table('reservation_groups')->whereIn('resource_id', $resources);
+        $stamp = RoomBookingPolicy::stamp($now);
+        if ($state === 'expired') {
+            $query->where(fn ($q) => $q->where('decision_state', 'expired')
+                ->orWhere(fn ($q) => $q->where('decision_state', 'pending')->where('fixed_expiry', '<=', $stamp)));
+        } else {
+            $query->where('decision_state', $state);
+            if ($state === 'pending') {
+                $query->where('fixed_expiry', '>', $stamp);
+            }
+        }
+
+        return $query;
     }
 
     public function scope(User $actor, string $roomId, string $ability, bool $lock = false): ?object
