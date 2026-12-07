@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Reservations;
 
+use App\Models\User;
 use App\Services\EquipmentReservationService;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
@@ -9,6 +10,7 @@ use Closure;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -199,6 +201,47 @@ class EquipmentReservationTest extends TestCase
         $this->assertEquals($token, DB::table('reference_tokens')->sole());
     }
 
+    public function test_equipment_availability_picker_keeps_the_pool_and_checked_dates_in_context(): void
+    {
+        $f = Equipment::make();
+        $this->actingAs($f['requester']);
+        $paging = ['equipment_cursor' => (new Cursor(['id' => $f['room']]))->encode()];
+        $list = route('availability.equipment', $paging);
+
+        $picker = $this->htmlXPath($this->get($list)->assertOk()->getContent());
+        $this->assertSame('Equipment availability', $picker->evaluate('normalize-space(//main//h1)'));
+        $row = '//main//a[contains(., "Synthetic camera pool") and contains(., "Check availability")]';
+        $this->assertCount(1, $picker->query($row));
+        $href = $picker->evaluate('string('.$row.'/@href)');
+        parse_str(parse_url($href, PHP_URL_QUERY), $selection);
+        $this->assertEquals(['resource_id' => $f['pool'], ...$paging], $selection);
+
+        $detail = $this->htmlXPath($this->get($href)->assertOk()->getContent());
+        $this->assertSame('Synthetic camera pool', $detail->evaluate('normalize-space(//main//h1)'));
+        $this->assertCount(1, $detail->query('//main//a[@href="'.$list.'"]'));
+        $form = '//main//form[@action="'.route('availability.equipment').'" and translate(@method, "GET", "get")="get"]';
+        $this->assertCount(1, $detail->query($form));
+        $this->assertSame($f['pool'], $detail->evaluate('string('.$form.'//input[@name="resource_id"]/@value)'));
+        $this->assertSame($paging['equipment_cursor'], $detail->evaluate('string('.$form.'//input[@name="equipment_cursor"]/@value)'));
+        foreach (['pickup_date' => 'date', 'pickup_time' => 'time', 'due_date' => 'date', 'due_time' => 'time'] as $name => $type) {
+            $id = $detail->evaluate('string('.$form.'//input[@name="'.$name.'" and @type="'.$type.'"]/@id)');
+            $this->assertNotSame('', $id);
+            $this->assertNotSame('', $detail->evaluate('normalize-space('.$form.'//label[@for="'.$id.'"])'));
+        }
+        $checkedWindow = [...$f['window'], ...$paging];
+        $checked = $this->get(route('availability.equipment', $checkedWindow))->assertOk();
+        $result = $this->htmlXPath($checked->getContent());
+        $this->assertStringContainsString('5 units available', $result->evaluate('normalize-space(//main//*[@role="status"])'));
+        foreach (['Previous week' => '2026-11-16', 'Next week' => '2026-11-30'] as $action => $expectedWeek) {
+            $url = $result->evaluate('string(//main//a[contains(., "'.$action.'")]/@href)');
+            $this->assertNotSame('', $url);
+            parse_str(parse_url($url, PHP_URL_QUERY), $query);
+            $this->assertEquals([...$checkedWindow, 'week' => $expectedWeek], $query);
+        }
+        $requestUrl = route('equipment-reservations.create', $f['window']);
+        $this->assertCount(1, $result->query('//main//a[@href="'.$requestUrl.'"]'));
+    }
+
     public function test_guests_and_other_requesters_cannot_obtain_private_equipment_details(): void
     {
         $f = Equipment::make();
@@ -214,6 +257,7 @@ class EquipmentReservationTest extends TestCase
         DB::table('users')->where('id', $other->id)->update(['email_verified_at' => null]);
         $page = $this->actingAs($other->refresh())->get(route('availability.equipment', $f['window']))->assertOk()
             ->assertDontSee($result['public_reference'])->assertDontSee($f['requester']->email)->assertDontSee($f['equipment_input']['purpose']);
+        $page->assertSeeText('2 units available');
         $this->assertEquals(2, $page->viewData('interval')['available_qty']);
         $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('verification.notice'));
         $this->assertHttpError(403, fn () => $this->service()->submit($other, $command));
@@ -399,6 +443,90 @@ class EquipmentReservationTest extends TestCase
         $this->assertSame($before, Rooms::state());
     }
 
+    #[DataProvider('weeklyStockScenarios')]
+    public function test_weekly_stock_summary_explains_quantities_and_retains_each_stock_period(array $segments, array $expectedSummary): void
+    {
+        $this->actingAs(User::factory()->make(['id' => 1]));
+        $startsAt = '2026-12-06 16:00:00'; // Monday midnight in Manila.
+        $periods = [];
+        foreach ($segments as [$endsAt, $quantity, $shortage]) {
+            $periods[] = ['starts_at' => $startsAt, 'ends_at' => $endsAt, 'available_qty' => $quantity, 'shortage' => $shortage];
+            $startsAt = $endsAt;
+        }
+        $page = $this->view('equipment-reservations.availability', [
+            'selectedResource' => (object) ['id' => 2, 'label' => 'Demo Laptops'],
+            'draft' => [], 'failure' => [], 'interval' => null,
+            'week' => [
+                'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',
+                'intervals' => $periods, 'exceptions' => [],
+            ],
+        ]);
+
+        $dom = $this->htmlXPath((string) $page);
+        $week = '//main//section[@aria-labelledby="equipment-week-heading"]';
+        $summary = $dom->evaluate('normalize-space('.$week.'//*[contains(concat(" ", normalize-space(@class), " "), " equipment-stock-summary ") and not(ancestor::details)])');
+        foreach ($expectedSummary as $phrase) {
+            $this->assertStringContainsString($phrase, $summary);
+        }
+        $hasShortage = in_array(true, array_column($periods, 'shortage'), true);
+        $this->assertSame($hasShortage, (bool) $dom->evaluate('boolean('.$week.'//text()[contains(., "Stock shortage") and not(ancestor::details)])'));
+
+        $details = $dom->query($week.'//details');
+        if (count($periods) === 1) {
+            $this->assertCount(0, $details);
+
+            return;
+        }
+
+        $this->assertCount(1, $details);
+        $disclosure = $details->item(0);
+        $this->assertFalse($disclosure->hasAttribute('open'));
+        $this->assertSame('View all stock periods', $dom->evaluate('normalize-space(summary)', $disclosure));
+        $rows = $dom->query('.//li', $disclosure);
+        $this->assertCount(count($periods), $rows);
+        foreach ($periods as $index => $period) {
+            $text = $dom->evaluate('normalize-space(.)', $rows->item($index));
+            $quantityLabel = match ($period['available_qty']) {
+                0 => 'No units available',
+                1 => '1 unit available',
+                default => $period['available_qty'].' units available',
+            };
+            $this->assertStringContainsString($quantityLabel, $text);
+            $this->assertSame($period['shortage'], str_contains($text, 'Stock shortage'));
+            foreach (['starts_at', 'ends_at'] as $boundary) {
+                $localTime = CarbonImmutable::parse($period[$boundary], 'UTC')->setTimezone('Asia/Manila');
+                $this->assertStringContainsString($localTime->format('l, F j, Y'), $text);
+                $this->assertStringContainsString($localTime->format('g:i A'), $text);
+            }
+        }
+    }
+
+    public static function weeklyStockScenarios(): array
+    {
+        $weekEnd = '2026-12-13 16:00:00';
+
+        return [
+            'five except for Friday afternoon' => [
+                [['2026-12-11 05:00:00', 5, false], ['2026-12-11 06:00:00', 4, false], [$weekEnd, 5, false]],
+                ['4 units available on Friday, December 11 from 1:00 PM to 2:00 PM.', '5 units available at all other times this week.'],
+            ],
+            'one overnight dip' => [
+                [['2026-12-11 15:30:00', 5, false], ['2026-12-11 17:00:00', 1, false], [$weekEnd, 5, false]],
+                ['1 unit available from Friday, December 11, 2026 at 11:30 PM until Saturday, December 12, 2026 at 1:00 AM.', '5 units available at all other times this week.'],
+            ],
+            'one all week' => [[[$weekEnd, 1, false]], ['1 unit available all week.']],
+            'zero all week without a shortage' => [[[$weekEnd, 0, false]], ['No units available all week.']],
+            'multiple dips including an overnight change' => [
+                [['2026-12-11 15:00:00', 5, false], ['2026-12-11 17:00:00', 2, false], [$weekEnd, 3, false]],
+                ['The quantity available this week ranges from 2 to 5.'],
+            ],
+            'quantity stays zero while a shortage begins' => [
+                [['2026-12-11 05:00:00', 0, false], [$weekEnd, 0, true]],
+                ['No units available all week.'],
+            ],
+        ];
+    }
+
     public function test_overcommitted_pool_reports_a_weekly_shortage_without_discarding_existing_holds(): void
     {
         $f = Equipment::make();
@@ -406,7 +534,7 @@ class EquipmentReservationTest extends TestCase
         DB::table('resources')->where('id', $f['pool'])->update(['unavailable_on_hand' => 4]);
         $page = $this->actingAs($f['reviewer'])->get(route('availability.equipment', [
             ...$f['window'], 'week' => '2026-11-23',
-        ]))->assertOk()->assertSee('Stock shortage')->assertDontSee($result['public_reference']);
+        ]))->assertOk()->assertSeeText('No units available')->assertSee('Stock shortage')->assertDontSee($result['public_reference']);
         $this->assertEquals(0, $page->viewData('interval')['available_qty']);
         $this->assertTrue($page->viewData('interval')['shortage']);
         $week = $page->viewData('week');
@@ -462,11 +590,17 @@ class EquipmentReservationTest extends TestCase
         $this->assertSame($before, Rooms::state());
     }
 
-    private function qrLetterVersion(string $html): string
+    private function htmlXPath(string $html): DOMXPath
     {
         $document = new DOMDocument;
         $this->assertTrue($document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
-        $fields = (new DOMXPath($document))->query('//form//input[@name="expected_qr_id"]');
+
+        return new DOMXPath($document);
+    }
+
+    private function qrLetterVersion(string $html): string
+    {
+        $fields = $this->htmlXPath($html)->query('//form//input[@name="expected_qr_id"]');
         $this->assertCount(1, $fields);
 
         return $fields->item(0)->getAttribute('value');

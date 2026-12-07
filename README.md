@@ -36,7 +36,7 @@ The room guide covers the timetable, filing cutoff, and processing status notifi
 
 Use a configured equipment pool, an eligible requester, and separate staff with the assignments needed for each action. The equipment demo command describes how to initialize the synthetic pool. Run `php artisan help laan:configure-equipment-demo` to see its options.
 
-1. Open **View equipment availability** on the requester dashboard. Select a pool, pickup and return times, and quantity. Preview the available units and submit. The Pending request holds that quantity for the interval.
+1. Open **View equipment availability** on the requester dashboard. Choose the equipment type, enter pickup and return dates and times, and select **Check available quantity**. The result shows how many units are available for the entire loan. Select **Request this equipment** to carry those dates into the request, enter the quantity, preview, and submit. The Pending request holds that quantity for the interval.
 2. As the assigned reviewer, open **Review assigned equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
 3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
 
