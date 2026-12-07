@@ -20,14 +20,14 @@ php artisan serve --host=127.0.0.1
 
 Open the address Artisan prints to start the demo on the CICS Laan homepage. Choose **Check room availability** or **Equipment availability** to continue after sign-in. The homepage counts active rooms and equipment types for signed-in users. Choose a room to view its timetable or enter equipment pickup and return dates to check quantities. Signed-in users can also open **Dashboard**. Keep the terminal open during the demo and press **Ctrl+C** to stop it.
 
-On the dashboard, **Your reservations** links to availability and your requests. Assigned staff also see sections for request review, equipment custody, or administration. Open a request in **My reservations** to see its **Reservation status**, **Loan status** for equipment, and **Email delivery**. An approved request can still have an email queued for sending.
+The signed-in header links to **Room availability**, **Equipment availability**, and **My reservations**. Assigned staff can open their queues from **Staff** on any signed-in app page. On the dashboard, **Needs attention** counts pending requests in assigned rooms and equipment pools, verified accounts awaiting eligibility review, and assigned pickups due now. Select a count to open its list. **Your reservations** shows up to three current or upcoming bookings in Manila time. Staff permissions and approval to make personal bookings are independent. **My reservations** shows **New room request** and **New equipment request** when the account has a verified email, independently confirmed requester eligibility, and a current confirmed membership in an active department or organization. Open a request in **My reservations** to see its **Reservation status**, **Loan status** for equipment, and **Email delivery**. An approved request can still have an email queued for sending.
 
 ## Room booking
 
 Use a verified, eligible requester with a confirmed membership in an active affiliation. Use a second browser session for the staff reviewer assigned to the room.
 
-1. From the requester dashboard, open **View room availability** and choose a room to see its weekly timetable in Manila time. Use **Previous week** or **Next week** to review your dates. Select **Request this room**, enter the date and time, preview the request, and submit it. **My reservations** shows the reference. Open the request to see **Pending approval** and the printable letter.
-2. As the reviewer, open **Review assigned room requests**. Match the reference to the signed paper before approving. If rejecting, enter the reason for the requester.
+1. From the requester dashboard, open **Room availability** and choose a room to see its weekly timetable in Manila time. Use **Previous week** or **Next week** to review your dates. Select **Request this room**, enter the date and time, preview the request, and submit it. **My reservations** shows the reference. Open the request to see **Pending approval** and the printable letter.
+2. As the reviewer, open **Room requests**. Match the reference to the signed paper before approving. If rejecting, enter the reason for the requester.
 3. Refresh **My reservations** as the requester. Check the decision and the reviewer in the history. Open **View printable letter** to see the submitted room and schedule.
 
 The room guide covers the timetable, filing cutoff, and processing status notifications. [Room demo walkthrough](ROOM_BOOKING_DEMO.md#browser-walkthrough-and-status-processing)
@@ -36,49 +36,49 @@ The room guide covers the timetable, filing cutoff, and processing status notifi
 
 Use a configured equipment pool, an eligible requester, and separate staff with the assignments needed for each action. The equipment demo command describes how to initialize the synthetic pool. Run `php artisan help laan:configure-equipment-demo` to see its options.
 
-1. Open **View equipment availability** on the requester dashboard. Choose the equipment type, enter pickup and return dates and times, and select **Check available quantity**. The result shows how many units are available for the entire loan. Select **Request this equipment** to carry those dates into the request, enter the quantity, preview, and submit. The Pending request holds that quantity for the interval.
-2. As the assigned reviewer, open **Review assigned equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
-3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
+1. Open **Equipment availability** on the requester dashboard. Choose the equipment type, enter pickup and return dates and times, and select **Check available quantity**. The result shows how many units are available for the entire loan. Select **Request this equipment** to carry those dates into the request, enter the quantity, preview, and submit. The Pending request holds that quantity for the interval.
+2. As the assigned reviewer, open **Equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
+3. During the pickup window, the assigned custodian opens **Equipment pickups** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
 
 On the equipment request letter, the verified requester can select **Add QR code to letter**, then **Print letter**. The code expires seven days after the last scheduled return, at the time shown on the letter. **Replace QR code** invalidates the previous group code. The printed reservation reference works on older copies.
 
-On **Release assigned equipment** or **Receive assigned equipment returns**, select **Start camera** and scan the letter. Allow camera access on localhost or HTTPS. You can also enter the full printed reference, including when camera access is unavailable or the code has expired. Both methods search your assigned pools. Open the matching occurrence to review it. Handover and receipt each require a separate confirmation. After a partial return, the same reference still finds the outstanding loan.
+On **Equipment pickups** or **Equipment returns**, select **Start camera** and scan the letter. Allow camera access on localhost or HTTPS. You can also enter the full printed reference, including when camera access is unavailable or the code has expired. Both methods search your assigned pools. Open the matching occurrence to review it. Handover and receipt each require a separate confirmation. After a partial return, the same reference still finds the outstanding loan.
 
 ### Uncollected equipment pickups (US-14 AC3)
 
-If an approved pickup window closes before handover, open **Review closed pickup windows**, enter the reason, and confirm non-collection. The borrower can see the outcome in the reservation history. [Pickup verification](VERIFICATION_HISTORY.md#uncollected-equipment-pickups-us-14-ac3)
+If an approved pickup window closes before handover, open **Missed pickups**, enter the reason, and confirm non-collection. The borrower can see the outcome in the reservation history. [Pickup verification](VERIFICATION_HISTORY.md#uncollected-equipment-pickups-us-14-ac3)
 
 ### Physical equipment returns (US-15)
 
-Open **Receive assigned equipment returns** and record the units physically received in good or damaged condition. When the first units come back and others are still outstanding, the borrower gets one **Partial receipt** status email through the equipment notification processor. Further receipts reduce the outstanding count. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
+Open **Equipment returns** and record the units physically received in good or damaged condition. When the first units come back and others are still outstanding, the borrower gets one **Partial receipt** status email through the equipment notification processor. Further receipts reduce the outstanding count. A damaged unit opens a condition issue and stays unavailable for borrowing. [Return verification](VERIFICATION_HISTORY.md#physical-equipment-returns-us-15)
 
 When the last outstanding unit is received, the app queues one **Returned** notice if all damage is resolved, or **Received / review needed** if any damage still needs attention. The email reflects the whole loan at the time of that receipt. The custodian closes the loan separately.
 
 ### Correcting a good-return overcount (US-18)
 
-Under **Correct equipment receipts**, select the original return and enter how many units were actually received in good condition. Include a reason the borrower can read and a staff evidence reference. For example, correcting three good units to two adds one unit to the outstanding balance and reopens a closed loan. The borrower’s history shows both the original return and the correction. This workflow covers the good units on ordinary returns, including returns that also recorded damage.
+Under **Receipt corrections**, select the original return and enter how many units were actually received in good condition. Include a reason the borrower can read and a staff evidence reference. For example, correcting three good units to two adds one unit to the outstanding balance and reopens a closed loan. The borrower’s history shows both the original return and the correction. This workflow covers the good units on ordinary returns, including returns that also recorded damage.
 
 ### Reconciling a physical shelf count (US-18)
 
-Open **Reconcile equipment shelf counts** for an assigned pool. Count all usable units physically on the shelf, including units reserved for pickup. Enter the count, reason and staff evidence reference, then review and confirm the difference. For example, a pool of ten with two units on loan and one damaged should have seven usable units on the shelf. Counting six temporarily withholds one unit from bookings and handovers. The catalog total stays at ten.
+Open **Shelf counts** for an assigned pool. Count all usable units physically on the shelf, including units reserved for pickup. Enter the count, reason and staff evidence reference, then review and confirm the difference. For example, a pool of ten with two units on loan and one damaged should have seven usable units on the shelf. Counting six temporarily withholds one unit from bookings and handovers. The catalog total stays at ten.
 
-When withheld units turn up, count the shelf again and confirm that the recovered units were located and are usable. The increase can restore up to the number currently withheld. Use **Review equipment shortages** to see which existing reservations overlap a shortfall.
+When withheld units turn up, count the shelf again and confirm that the recovered units were located and are usable. The increase can restore up to the number currently withheld. Use **Equipment shortages** to see which existing reservations overlap a shortfall.
 
 ### Reviewing equipment shortages (US-18)
 
-Open **Review equipment shortages** to see which pending or approved reservations overlap a shortage in an assigned pool. Choose a pool and a Manila week. For the current week, the report shows only current and upcoming intervals. Each interval shows how many units the pool is short and lists the affected reservations with their pickup times and requested quantities. For example, two reservations requesting five units between them when four are usable share a one-unit shortfall. The screen requires both `reservation.view-assigned` and `equipment.reconcile-assigned` on the pool.
+Open **Equipment shortages** to see which pending or approved reservations overlap a shortage in an assigned pool. Choose a pool and a Manila week. For the current week, the report shows only current and upcoming intervals. Each interval shows how many units the pool is short and lists the affected reservations with their pickup times and requested quantities. For example, two reservations requesting five units between them when four are usable share a one-unit shortfall. The screen requires both `reservation.view-assigned` and `equipment.reconcile-assigned` on the pool.
 
 ### Overdue equipment (US-17)
 
-Open **View overdue equipment** on the dashboard to see overdue loans for pools where you have the `overdue.view-assigned` permission and an active matching assignment. A loan first appears after its due time in Manila if any released units are still outstanding. The oldest due loans appear first. A missing unit stays in that count until received. Once every unit has been received, the loan leaves the list even if a damaged unit still needs repair.
+Open **Overdue equipment** on the dashboard to see overdue loans for pools where you have the `overdue.view-assigned` permission and an active matching assignment. A loan first appears after its due time in Manila if any released units are still outstanding. The oldest due loans appear first. A missing unit stays in that count until received. Once every unit has been received, the loan leaves the list even if a damaged unit still needs repair.
 
 ### Missing equipment and physical recovery
 
-Use **Record missing equipment** to enter the newly missing quantity, a reason the borrower can read, and a staff evidence reference. Reporting one of three outstanding laptops leaves three outstanding, including one missing. When that laptop comes back, select its issue under **Recover missing equipment** and record its condition. Its recovery reduces both counts by one. Use ordinary returns for the other laptops. [Recovery verification](VERIFICATION_HISTORY.md#missing-equipment-and-physical-recovery)
+Use **Missing equipment** to enter the newly missing quantity, a reason the borrower can read, and a staff evidence reference. Reporting one of three outstanding laptops leaves three outstanding, including one missing. When that laptop comes back, select its issue under **Recovered equipment** and record its condition. Its recovery reduces both counts by one. Use ordinary returns for the other laptops. [Recovery verification](VERIFICATION_HISTORY.md#missing-equipment-and-physical-recovery)
 
 ### Damage resolution and loan closure
 
-Under **Resolve damaged equipment**, record inspection or repair findings and the quantity verified fit to return to stock. Once every unit has been received and every condition issue resolved, a custodian can explicitly close the loan under **Review equipment loan closures**. Closing the loan queues one **Closed** email for the borrower. Replaying the same closure keeps the original notice. The borrower sees the closure time alongside the original reservation decision. [Closure verification](VERIFICATION_HISTORY.md#damage-resolution-and-loan-closure)
+Under **Damaged equipment**, record inspection or repair findings and the quantity verified fit to return to stock. Once every unit has been received and every condition issue resolved, a custodian can explicitly close the loan under **Loan closures**. Closing the loan queues one **Closed** email for the borrower. Replaying the same closure keeps the original notice. The borrower sees the closure time alongside the original reservation decision. [Closure verification](VERIFICATION_HISTORY.md#damage-resolution-and-loan-closure)
 
 ## Requirements
 

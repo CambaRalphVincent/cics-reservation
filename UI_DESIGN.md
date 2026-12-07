@@ -8,7 +8,7 @@ Use a light theme with Figtree and the existing Tailwind palette.
 
 | Use | Color | Application |
 |---|---|---|
-| Dashboard banner | Deep indigo `#1E1B4B` (indigo-950) | White heading and a white, offset keyboard focus outline on the banner. |
+| Dashboard and availability pages | Warm white `#FAF9F6` and charcoal `#232421` | Serif page headings, thin rules between actions, and indigo keyboard focus outlines. |
 | Primary actions and links | Indigo `#4338CA` (indigo-700) | White text on filled buttons. Use indigo link text and focus outlines on light surfaces. |
 | Page and cards | Light gray `#F3F4F6` (gray-100) and white `#FFFFFF` | Gray page background, white cards with subtle borders. |
 | Main text | Charcoal `#111827` (gray-900) | Headings, form labels, and quantities on light surfaces. |

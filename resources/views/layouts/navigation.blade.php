@@ -1,108 +1,66 @@
-<nav x-data="{ open: false }" class="bg-white border-b border-gray-100">
-    <!-- Primary Navigation Menu -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-16">
-            <div class="flex">
-                <!-- Logo -->
-                <div class="shrink-0 flex items-center">
-                    <a href="{{ route('dashboard') }}" aria-label="{{ __('CICS Laan dashboard') }}"
-                        class="inline-flex min-h-11 items-center gap-2 rounded-sm text-xl font-bold tracking-tight text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
-                        <x-application-logo class="h-7 w-7 text-indigo-700" />
-                        <span>CICS Laan</span>
-                    </a>
-                </div>
+@php
+    $actor = request()->user();
+    $staffSections = app(\App\Services\CurrentAdministrativeAccess::class)->staffSections($actor);
+    $primaryLinks = [
+        ['dashboard', 'Dashboard', 'dashboard'],
+        ['availability.rooms', 'Room availability', 'availability.rooms'],
+        ['availability.equipment', 'Equipment availability', 'availability.equipment'],
+        ['reservations.index', 'My reservations', 'reservations.*'],
+    ];
+    $navAction = 'inline-flex min-h-11 items-center gap-2 rounded-sm px-2 text-sm font-semibold hover:bg-indigo-50 hover:text-indigo-800';
+    $activeLink = 'text-indigo-700 underline decoration-2 underline-offset-4';
+    $panel = 'absolute top-full z-50 max-h-[60vh] overflow-y-auto overscroll-contain rounded-lg border border-[#d8d8cf] bg-[#faf9f6] p-3 shadow-lg';
+    $panelAction = 'flex w-full min-h-11 items-center rounded px-3 py-2 text-left text-sm hover:bg-indigo-50 hover:text-indigo-800';
+@endphp
+<nav aria-label="{{ __('Main navigation') }}" x-data class="border-b border-[#d8d8cf] bg-[#faf9f6] text-[#232421] [&_:focus-visible]:outline [&_:focus-visible]:outline-[3px] [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-indigo-700">
+    <div class="relative mx-auto grid w-[min(70rem,calc(100%_-_clamp(2.25rem,10vw,8rem)))] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-2.5 xl:flex xl:min-h-[5.25rem] xl:gap-x-5">
+        <a href="{{ route('dashboard') }}" aria-label="{{ __('CICS Laan dashboard') }}" class="inline-flex min-h-11 w-fit items-center gap-[.55rem] whitespace-nowrap rounded-sm text-[clamp(1.125rem,2vw,1.4rem)] font-bold tracking-[-.05em]">
+            <x-application-logo class="h-auto w-[clamp(1.5rem,3vw,2rem)] shrink-0 text-indigo-700" />
+            <span>CICS Laan</span>
+        </a>
 
-                <!-- Navigation Links -->
-                <div class="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex">
-                    <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
-                        {{ __('Dashboard') }}
-                    </x-nav-link>
-                    <x-nav-link :href="route('reservations.index')" :active="request()->routeIs('reservations.*')">
-                        {{ __('My reservations') }}
-                    </x-nav-link>
-                </div>
-            </div>
-
-            <!-- Settings Dropdown -->
-            <div class="hidden sm:flex sm:items-center sm:ms-6">
-                <x-dropdown align="right" width="48">
-                    <x-slot name="trigger">
-                        <button class="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-gray-500 bg-white hover:text-gray-700 focus:outline-none transition ease-in-out duration-150">
-                            <div>{{ Auth::user()->name }}</div>
-
-                            <div class="ms-1">
-                                <svg class="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-                                </svg>
+        <div class="col-span-2 row-start-2 flex flex-wrap items-center gap-x-1 xl:gap-x-2">
+            @foreach ($primaryLinks as [$routeName, $label, $activePattern])
+                <a href="{{ route($routeName) }}" class="{{ $navAction }} {{ request()->routeIs($activePattern) ? $activeLink : '' }}"
+                    @if (request()->routeIs($activePattern)) aria-current="{{ request()->routeIs($routeName) ? 'page' : 'location' }}" @endif>
+                    {{ __($label) }}
+                </a>
+            @endforeach
+            @if ($staffSections)
+                <details name="masthead-menu" @click.outside="$el.open = false" @keydown.escape.stop="$el.open = false; $el.querySelector('summary').focus()">
+                    <summary class="{{ $navAction }} cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                        {{ __('Staff') }} <span aria-hidden="true">▾</span>
+                    </summary>
+                    <div class="{{ $panel }} inset-x-0 grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] sm:left-auto sm:w-[min(100%,36rem)]">
+                        @foreach ($staffSections as $title => $links)
+                            <div>
+                                <p class="px-3 py-1.5 text-sm font-bold">{{ __($title) }}</p>
+                                <ul>
+                                    @foreach ($links as $routeName => $label)
+                                        <li>
+                                            <a href="{{ route($routeName) }}" class="{{ $panelAction }} {{ request()->routeIs($routeName) ? $activeLink : '' }}"
+                                                @if (request()->routeIs($routeName)) aria-current="page" @endif>{{ __($label) }}</a>
+                                        </li>
+                                    @endforeach
+                                </ul>
                             </div>
-                        </button>
-                    </x-slot>
-
-                    <x-slot name="content">
-                        <x-dropdown-link :href="route('profile.edit')">
-                            {{ __('Profile') }}
-                        </x-dropdown-link>
-
-                        <!-- Authentication -->
-                        <form method="POST" action="{{ route('logout') }}">
-                            @csrf
-
-                            <x-dropdown-link :href="route('logout')"
-                                    onclick="event.preventDefault();
-                                                this.closest('form').submit();">
-                                {{ __('Log Out') }}
-                            </x-dropdown-link>
-                        </form>
-                    </x-slot>
-                </x-dropdown>
-            </div>
-
-            <!-- Hamburger -->
-            <div class="-me-2 flex items-center sm:hidden">
-                <button @click="open = ! open" class="inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 focus:text-gray-500 transition duration-150 ease-in-out">
-                    <svg class="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
-                        <path :class="{'hidden': open, 'inline-flex': ! open }" class="inline-flex" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                        <path :class="{'hidden': ! open, 'inline-flex': open }" class="hidden" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Responsive Navigation Menu -->
-    <div :class="{'block': open, 'hidden': ! open}" class="hidden sm:hidden">
-        <div class="pt-2 pb-3 space-y-1">
-            <x-responsive-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
-                {{ __('Dashboard') }}
-            </x-responsive-nav-link>
-            <x-responsive-nav-link :href="route('reservations.index')" :active="request()->routeIs('reservations.*')">
-                {{ __('My reservations') }}
-            </x-responsive-nav-link>
+                        @endforeach
+                    </div>
+                </details>
+            @endif
         </div>
 
-        <!-- Responsive Settings Options -->
-        <div class="pt-4 pb-1 border-t border-gray-200">
-            <div class="px-4">
-                <div class="font-medium text-base text-gray-800">{{ Auth::user()->name }}</div>
-                <div class="font-medium text-sm text-gray-500">{{ Auth::user()->email }}</div>
-            </div>
-
-            <div class="mt-3 space-y-1">
-                <x-responsive-nav-link :href="route('profile.edit')">
-                    {{ __('Profile') }}
-                </x-responsive-nav-link>
-
-                <!-- Authentication -->
+        <details name="masthead-menu" class="col-start-2 row-start-1 min-w-0 justify-self-end xl:relative xl:ms-auto" @click.outside="$el.open = false" @keydown.escape.stop="$el.open = false; $el.querySelector('summary').focus()">
+            <summary class="{{ $navAction }} max-w-[9rem] cursor-pointer list-none text-indigo-800 sm:max-w-[13rem] [&::-webkit-details-marker]:hidden">
+                <span class="truncate">{{ $actor->name }}</span> <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="{{ $panel }} right-0 w-48">
+                <a class="{{ $panelAction }}" href="{{ route('profile.edit') }}">{{ __('Profile') }}</a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
-
-                    <x-responsive-nav-link :href="route('logout')"
-                            onclick="event.preventDefault();
-                                        this.closest('form').submit();">
-                        {{ __('Log Out') }}
-                    </x-responsive-nav-link>
+                    <button type="submit" class="{{ $panelAction }}">{{ __('Log Out') }}</button>
                 </form>
             </div>
-        </div>
+        </details>
     </div>
 </nav>

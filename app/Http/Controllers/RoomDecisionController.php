@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\RoomBookingPolicy;
 use App\Services\RoomDecisionAccess;
 use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
@@ -29,17 +28,7 @@ class RoomDecisionController extends Controller
         $state = $request->query('state', 'pending');
         abort_unless(in_array($state, self::STATES, true), 422);
 
-        $query = DB::table('reservation_groups')->whereIn('resource_id', $rooms);
-        $now = RoomBookingPolicy::stamp(CarbonImmutable::now('UTC'));
-        if ($state === 'expired') {
-            $query->where(fn ($q) => $q->where('decision_state', 'expired')
-                ->orWhere(fn ($q) => $q->where('decision_state', 'pending')->where('fixed_expiry', '<=', $now)));
-        } else {
-            $query->where('decision_state', $state);
-            if ($state === 'pending') {
-                $query->where('fixed_expiry', '>', $now);
-            }
-        }
+        $query = RoomDecisionAccess::requestsInState($rooms, $state, CarbonImmutable::now('UTC'));
 
         return view('room-decisions.index', ['state' => $state, 'states' => self::STATES,
             'requests' => $query->orderBy('id')->cursorPaginate(20, ['id', 'public_reference', 'snapshots', 'fixed_expiry'],

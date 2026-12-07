@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\EquipmentMissingBalance;
 use App\Services\RoomBookingPolicy;
 use Carbon\CarbonImmutable;
@@ -79,13 +80,20 @@ abstract class ReservationFormController extends Controller
             ->where(fn (Builder $scope) => $scope->whereNull('token.occurrence_id')->orWhereColumn('token.occurrence_id', 'o.id')));
     }
 
+    protected function bookingMemberships(User $user): Builder
+    {
+        return DB::table('user_affiliations as memberships')
+            ->join('affiliations', 'affiliations.id', '=', 'memberships.affiliation_id')
+            ->where('memberships.user_id', $user->getRawOriginal('id'))
+            ->whereNull('memberships.withdrawn_at')->whereNotNull('memberships.confirmed_at')
+            ->whereColumn('memberships.confirmed_by', '<>', 'memberships.user_id')
+            ->where('affiliations.active', true)->whereIn('affiliations.kind', ['organization', 'department']);
+    }
+
     protected function choices(Request $request, string $kind): array
     {
         $selected = $request->input('user_affiliation_id', $request->old('user_affiliation_id', ''));
-        $memberships = DB::table('user_affiliations as memberships')
-            ->join('affiliations', 'affiliations.id', '=', 'memberships.affiliation_id')
-            ->where('memberships.user_id', $request->user()->getKey())->whereNull('memberships.withdrawn_at')
-            ->whereNotNull('memberships.confirmed_by')->whereNotNull('memberships.confirmed_at')->where('affiliations.active', true)
+        $memberships = $this->bookingMemberships($request->user())
             ->select(['memberships.id as id', 'affiliations.name', 'affiliations.kind']);
 
         return [

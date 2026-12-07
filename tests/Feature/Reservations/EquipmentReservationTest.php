@@ -37,24 +37,147 @@ class EquipmentReservationTest extends TestCase
     {
         $f = Equipment::make();
         $dashboard = route('dashboard');
-        $this->actingAs($f['requester'])->get($dashboard)->assertOk()
-            ->assertSeeText('Your reservations')->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'))
-            ->assertDontSeeText('Request review')->assertDontSeeText('Equipment custody')->assertDontSeeText('Administration');
+        $requesterPage = $this->actingAs($f['requester'])->get($dashboard)->assertOk()
+            ->assertSeeText('Your reservations')->assertSeeText('No upcoming reservations')
+            ->assertDontSeeText('Needs attention')->assertDontSeeText('Request review')
+            ->assertDontSeeText('Pickups and returns')->assertDontSeeText('Administration');
+        $requesterDom = $this->htmlXPath($requesterPage->getContent());
+        foreach (['availability.rooms', 'availability.equipment', 'reservations.index'] as $route) {
+            $this->assertGreaterThan(0, $requesterDom->query('//nav//a[@href="'.route($route).'"]')->length, $route);
+        }
+        $this->assertCount(0, $requesterDom->query('//main//a[@href="'.route('reservations.index').'"]'));
 
         RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
-        $this->actingAs($f['reviewer'])->get($dashboard)->assertOk()
-            ->assertSeeText('Request review')->assertSee(route('staff.room-decisions.index'))
-            ->assertDontSeeText('Equipment custody')->assertDontSee(route('staff.equipment-returns.index'));
+        $staff = $f['reviewer']->fresh();
+        $this->actingAs($staff)->get($dashboard)->assertOk()
+            ->assertSeeText('All caught up')->assertSeeText('Your reservations')->assertDontSeeText('Personal booking access')
+            ->assertSee(route('staff.room-decisions.index'))->assertDontSeeText('Pickups and returns')
+            ->assertDontSee(route('staff.equipment-returns.index'));
+        $this->assertSame('pending', $staff->fresh()->eligibility_state);
+        $availability = $this->get(route('availability.rooms'))->assertOk();
+        $staffNav = $this->htmlXPath($availability->getContent());
+        $this->assertGreaterThan(0, $staffNav->query('//nav//a[@href="'.route('staff.room-decisions.index').'"]')->length);
+        $this->assertCount(0, $staffNav->query('//nav//a[@href="'.route('staff.equipment-decisions.index').'"]'));
 
-        RoomDecisionFixtures::assign($f['reviewer'], $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
-        $this->get($dashboard)->assertOk()->assertSeeText('Request review')->assertSeeText('Equipment custody')
+        RoomDecisionFixtures::assign($staff, $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
+        $this->get($dashboard)->assertOk()->assertSeeTextInOrder(['Request review', 'Pickups and returns', 'Your reservations'])
             ->assertSee(route('staff.equipment-returns.index'))->assertDontSee(route('staff.equipment-releases.index'))
             ->assertDontSeeText('Administration');
 
         $f['requester']->givePermissionTo(Permission::findOrCreate('resource.manage', 'web'));
         $this->actingAs($f['requester'])->get($dashboard)->assertOk()
-            ->assertSeeText('Your reservations')->assertSeeText('Administration')->assertSee(route('rooms.index'))
-            ->assertDontSee(route('eligibility.index'))->assertDontSeeText('Request review')->assertDontSeeText('Equipment custody');
+            ->assertSeeTextInOrder(['Administration', 'Your reservations'])->assertSee(route('rooms.index'))
+            ->assertDontSee(route('eligibility.index'))->assertDontSeeText('Request review')->assertDontSeeText('Pickups and returns');
+    }
+
+    public function test_dashboard_and_staff_menu_require_custody_capabilities_on_the_same_pool(): void
+    {
+        $f = Equipment::make();
+        $actor = $f['reviewer'];
+        $otherPool = (string) DB::table('resources')->insertGetId(['kind' => 'equipment', 'label' => 'Other cameras', 'total_qty' => 2, 'unavailable_on_hand' => 0]);
+        RoomDecisionFixtures::assign($actor, $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
+        RoomDecisionFixtures::assign($actor, $otherPool, ['reservation.view-assigned', 'equipment.condition-assigned']);
+        $url = route('staff.equipment-recoveries.index');
+        $this->actingAs($actor->fresh())->get(route('dashboard'))->assertOk()
+            ->assertSee(route('staff.equipment-returns.index'))->assertSee(route('staff.equipment-missing.index'))->assertDontSee($url);
+        $this->get($url)->assertForbidden();
+
+        RoomDecisionFixtures::assign($actor, $f['pool'], ['equipment.condition-assigned']);
+        $response = $this->get(route('dashboard'))->assertOk();
+        $dom = $this->htmlXPath($response->getContent());
+        foreach (['//nav', '//main'] as $region) {
+            $this->assertGreaterThan(0, $dom->query($region.'//a[@href="'.$url.'"]')->length, $region);
+        }
+        $this->get($url)->assertOk();
+    }
+
+    public function test_dashboard_counts_match_scoped_review_queues_and_ready_eligibility_reviews(): void
+    {
+        $f = Equipment::make();
+        $actor = $f['reviewer'];
+        RoomDecisionFixtures::assign($actor, $f['room'], ['reservation.view-assigned']);
+        RoomDecisionFixtures::assign($actor, $f['pool'], ['reservation.view-assigned']);
+        $actor->givePermissionTo(Permission::findOrCreate('eligibility.manage', 'web'));
+        $candidate = User::factory()->create();
+        $unverified = User::factory()->unverified()->create();
+        $outsideRoom = DB::table('resources')->insertGetId(['kind' => 'room', 'label' => 'Outside assignment']);
+        Rooms::storedGroup($f);
+        Rooms::storedGroup($f, ['resource_id' => $f['pool']]);
+        Rooms::storedGroup($f, ['resource_id' => $f['pool']]);
+        Rooms::storedGroup($f, ['resource_id' => $outsideRoom]);
+        Rooms::storedGroup($f, ['fixed_expiry' => '2026-11-18 01:00:00.000000', 'pending_reminder_at' => '2026-11-16 01:00:00.000000']);
+        Rooms::storedGroup($f, ['decision_state' => 'rejected'], ['state' => 'rejected']);
+
+        $roomQueue = route('staff.room-decisions.index');
+        $equipmentQueue = route('staff.equipment-decisions.index');
+        $readyQueue = route('eligibility.index', ['state' => 'ready']);
+        $dashboard = $this->actingAs($actor->fresh())->get(route('dashboard'))->assertOk()->assertDontSeeText('All caught up');
+        $dom = $this->htmlXPath($dashboard->getContent());
+        $counts = '//main//section[@aria-labelledby="attention-heading"]//a';
+        $this->assertCount(3, $dom->query($counts));
+        foreach ([$roomQueue => 1, $equipmentQueue => 2, $readyQueue => 1] as $url => $count) {
+            $this->assertSame((string) $count, $dom->evaluate('normalize-space('.$counts.'[@href="'.$url.'"]//strong)'), $url);
+        }
+        $this->assertCount(1, $this->get($roomQueue)->assertOk()->viewData('requests'));
+        $this->assertCount(2, $this->get($equipmentQueue)->assertOk()->viewData('requests'));
+        $ready = $this->get($readyQueue)->assertOk()->viewData('users');
+        $this->assertEquals([$candidate->id], $ready->pluck('id')->all());
+        $this->get(route('eligibility.index'))->assertOk()->assertSee(route('eligibility.show', $unverified->id));
+    }
+
+    public function test_dashboard_pickups_due_now_match_the_queue_at_the_desk_boundaries(): void
+    {
+        $f = Equipment::approvedForRelease();
+        DB::table('calendar_exceptions')->insert(['resource_id' => $f['pool'], 'term_id' => $f['term'],
+            'kind' => 'closure', 'reason' => 'Desk closure', 'starts_at' => '2026-11-27 02:20:00.000000', 'ends_at' => '2026-11-27 02:30:00.000000']);
+        $this->actingAs($f['custodian']);
+        $due = route('staff.equipment-releases.index', ['window' => 'due']);
+        foreach (['10:14:59' => 0, '10:15:00' => 1, '10:20:00' => 0, '10:30:00' => 1, '10:45:00' => 0] as $time => $expected) {
+            $this->travelTo(CarbonImmutable::parse('2026-11-27 '.$time, 'Asia/Manila'));
+            $response = $this->get(route('dashboard'))->assertOk();
+            $dom = $this->htmlXPath($response->getContent());
+            $this->assertSame((string) $expected, $dom->evaluate('normalize-space(//main//section[@aria-labelledby="attention-heading"]//a[@href="'.$due.'"]//strong)'), $time);
+            $queue = $this->get($due)->assertOk()->viewData('occurrences');
+            $this->assertEquals($expected ? [$f['occurrence']] : [], $queue->pluck('id')->all(), $time);
+        }
+    }
+
+    public function test_dashboard_shows_the_owners_next_three_active_room_and_equipment_occurrences(): void
+    {
+        $f = Equipment::make();
+        $now = '2026-11-18 01:00:00.000000';
+        $started = ['starts_at' => '2026-11-18 00:30:00.000000', 'ends_at' => '2026-11-18 02:00:00.000000'];
+        $approved = ['decision_state' => 'approved'];
+        $loan = [...$approved, 'resource_id' => $f['pool']];
+        $active = [...$started, 'state' => 'approved'];
+        [$other, $otherMembership] = Rooms::additionalRequester($f['reviewer'], $f['affiliation']);
+
+        Rooms::storedGroup($f, [...$approved, 'requester_id' => $other->id, 'user_affiliation_id' => $otherMembership], $active);
+        foreach (['cancelled', 'rejected'] as $state) {
+            Rooms::storedGroup($f, ['decision_state' => $state], [...$started, 'state' => $state]);
+        }
+        Rooms::storedGroup($f, ['fixed_expiry' => $now, 'pending_reminder_at' => '2026-11-16 01:00:00.000000'], $started);
+        Rooms::storedGroup($f, $approved, [...$active, 'ends_at' => $now]);
+        [, $closed] = Rooms::storedGroup($f, $loan, $active);
+        DB::table('equipment_loans')->insert(['occurrence_id' => $closed, 'released_qty' => 1,
+            'released_by' => $f['reviewer']->id, 'released_at' => $started['starts_at'], 'due_at' => $started['ends_at'],
+            'closed_by' => $f['reviewer']->id, 'closed_at' => $now]);
+        [, $missed] = Rooms::storedGroup($f, $loan, $active);
+        DB::table('equipment_no_shows')->insert(['occurrence_id' => $missed, 'recorded_by' => $f['reviewer']->id,
+            'recorded_at' => $now, 'reason' => 'Uncollected at cutoff.']);
+
+        Rooms::storedGroup($f, $approved, ['starts_at' => '2026-11-25 01:00:00.000000', 'ends_at' => '2026-11-25 02:00:00.000000', 'state' => 'approved']);
+        [$last] = Rooms::storedGroup($f);
+        [$first] = Rooms::storedGroup($f, $approved, $active);
+        [$second] = Rooms::storedGroup($f, $loan, ['starts_at' => '2026-11-19 01:00:00.000000', 'ends_at' => '2026-11-19 02:00:00.000000', 'state' => 'approved']);
+
+        $page = $this->actingAs($f['requester'])->get(route('dashboard'))->assertOk()->assertDontSeeText('No upcoming reservations');
+        $dom = $this->htmlXPath($page->getContent());
+        $links = $dom->query('//main//section[@aria-labelledby="your-reservations"]//a[starts-with(@href,"'.route('reservations.index').'/")]');
+        $this->assertCount(3, $links);
+        foreach ([$first, $second, $last] as $index => $group) {
+            $this->assertSame(route('reservations.show', $group), $links->item($index)->getAttribute('href'));
+        }
     }
 
     public function test_borrower_can_preview_submit_and_open_their_saved_equipment_request(): void

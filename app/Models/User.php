@@ -18,6 +18,14 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable;
 
+    public function hasConfirmedRequesterEligibility(): bool
+    {
+        return $this->eligibility_state === 'confirmed'
+            && $this->eligibility_confirmed_by !== null
+            && $this->eligibility_confirmed_at !== null
+            && (string) $this->eligibility_confirmed_by !== (string) $this->getRawOriginal('id');
+    }
+
     /**
      * Get the attributes that should be cast.
      *
