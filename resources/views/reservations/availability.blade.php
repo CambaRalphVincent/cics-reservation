@@ -2,8 +2,8 @@
     @php
         $listQuery = request()->only('cursor');
     @endphp
-    <div class="room-availability">
-        <div class="room-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="availability-page">
+        <div class="availability-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             @if ($availability)
                 @php
                     $room = $availability['resource'];
@@ -19,12 +19,12 @@
                         'exam' => ['Exam notice', 'For a single booking, check for other entries that block this time.'],
                     ];
                 @endphp
-                <a class="room-back" href="{{ route('availability.rooms', $listQuery) }}">
+                <a class="availability-back" href="{{ route('availability.rooms', $listQuery) }}">
                     <span aria-hidden="true">←</span> {{ __('Choose another room') }}
                 </a>
                 <div class="room-heading">
                     <h1>{{ $room['label'] }}</h1>
-                    <a class="room-request" href="{{ route('reservations.create', ['resource_id' => $room['id']]) }}">
+                    <a class="availability-button" href="{{ route('reservations.create', ['resource_id' => $room['id']]) }}">
                         {{ __('Request this room') }}
                     </a>
                 </div>
@@ -71,7 +71,7 @@
                             @endforeach
                         </ul>
                     @else
-                        <p class="room-empty">{{ __('No calendar entries this week. Booking rules still apply.') }}</p>
+                        <p class="availability-empty">{{ __('No calendar entries this week. Booking rules still apply.') }}</p>
                     @endif
 
                     <p class="room-note">
@@ -85,10 +85,10 @@
                 </details>
             @else
                 <h1>{{ __('Room availability') }}</h1>
-                <p class="room-lead">{{ __('Choose a room to view its weekly timetable.') }}</p>
+                <p class="availability-lead">{{ __('Choose a room to view its weekly timetable.') }}</p>
 
                 @if ($failure)
-                    <div class="room-alert" role="alert">
+                    <div class="availability-alert" role="alert">
                         <strong>{{ __('Timetable unavailable') }}</strong>
                         <p>{{ $failure }}</p>
                     </div>
@@ -101,16 +101,16 @@
                     <p class="room-note">{{ __('Verify your email to open a weekly timetable.') }}</p>
                 @endunless
 
-                <ul class="room-list" aria-label="{{ __('Rooms') }}">
+                <ul class="availability-list" aria-label="{{ __('Rooms') }}">
                     @forelse ($rooms as $room)
                         <li>
-                            <a class="room-row" href="{{ $verified ? route('availability.rooms', ['resource_id' => $room->id, ...$listQuery]) : route('verification.notice') }}">
-                                <span class="room-name">{{ $room->label }}</span>
-                                <span class="room-row-action">{{ $verified ? __('View timetable') : __('Verify email') }} <span aria-hidden="true">→</span></span>
+                            <a class="availability-row" href="{{ $verified ? route('availability.rooms', ['resource_id' => $room->id, ...$listQuery]) : route('verification.notice') }}">
+                                <span class="availability-name">{{ $room->label }}</span>
+                                <span class="availability-row-action">{{ $verified ? __('View timetable') : __('Verify email') }} <span aria-hidden="true">→</span></span>
                             </a>
                         </li>
                     @empty
-                        <li class="room-empty">{{ __('No active rooms are listed.') }}</li>
+                        <li class="availability-empty">{{ __('No active rooms are listed.') }}</li>
                     @endforelse
                 </ul>
                 {{ $rooms->links() }}
