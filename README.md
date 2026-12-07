@@ -40,7 +40,9 @@ Use a configured equipment pool, an eligible requester, and separate staff with 
 2. As the assigned reviewer, open **Review assigned equipment requests**, compare the request with the signed paper, and record the decision. The requester can see the decision in **My reservations**.
 3. During the pickup window, the assigned custodian opens **Release assigned equipment** and records the full physical handover. The borrower can now see the released quantity and due time. Handover queues one **Checked out** email for the borrower. The equipment notification processor sends it after the handover commits. Units on loan continue to count as outstanding past the due time.
 
-On **Release assigned equipment** or **Receive assigned equipment returns**, enter the full reservation reference from the request letter to find a pickup or an outstanding return in your assigned pools. Open the matching occurrence to review it. Handover and receipt each require a separate confirmation. After a partial return, the same reference still finds the outstanding loan.
+On the equipment request letter, the verified requester can select **Add QR code to letter**, then **Print letter**. The code expires seven days after the last scheduled return, at the time shown on the letter. **Replace QR code** invalidates the previous group code. The printed reservation reference works on older copies.
+
+On **Release assigned equipment** or **Receive assigned equipment returns**, select **Start camera** and scan the letter. Allow camera access on localhost or HTTPS. You can also enter the full printed reference, including when camera access is unavailable or the code has expired. Both methods search your assigned pools. Open the matching occurrence to review it. Handover and receipt each require a separate confirmation. After a partial return, the same reference still finds the outstanding loan.
 
 ### Uncollected equipment pickups (US-14 AC3)
 

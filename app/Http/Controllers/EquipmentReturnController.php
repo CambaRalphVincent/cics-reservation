@@ -21,11 +21,11 @@ class EquipmentReturnController extends EquipmentLoanController
         $query = $this->assignedLoans($actor, $pools)->whereNull('loan.closed_at')
             ->where('loan.released_qty', '>', DB::table('custody_receipts')
                 ->whereColumn('loan_id', 'loan.id')->selectRaw('COALESCE(SUM(good_delta + damaged_delta), 0)'));
-        $reference = $this->filterByPublicReference($request, $query);
-        $records = $query->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))
-            ->appends(['reference' => $reference]);
+        $reference = $this->filterByCustodyReference($request, $query);
+        $records = $this->custodyQueuePage($request, $query, $reference);
 
-        return view('equipment-returns.index', ['records' => $records, 'reference' => $reference]);
+        return response()->view('equipment-returns.index', ['records' => $records, 'reference' => $reference],
+            headers: $request->isMethod('post') ? ['Cache-Control' => 'private, no-store'] : []);
     }
 
     public function show(Request $request, string $occurrence)

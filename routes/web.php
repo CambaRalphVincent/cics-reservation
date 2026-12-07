@@ -108,6 +108,8 @@ Route::middleware('auth')->group(function () {
         ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.show');
     Route::get('/reservations/{reservation}/letter', [RoomReservationController::class, 'letter'])
         ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.letter');
+    Route::post('/reservations/{reservation}/letter/qr', [RoomReservationController::class, 'issueLetterQr'])
+        ->where('reservation', '[1-9][0-9]{0,19}')->middleware(['verified', 'throttle:reservation-write'])->name('reservations.letter-qr');
     Route::get('/reservations/{reservation}/cancel', [RoomReservationController::class, 'cancelPreview'])
         ->where('reservation', '[1-9][0-9]{0,19}')->middleware('throttle:reservation-read')->name('reservations.cancel-preview');
     Route::post('/reservations/{reservation}/cancel', [RoomReservationController::class, 'cancel'])
@@ -132,6 +134,7 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-decisions')->na
 
 Route::middleware(['auth', 'verified'])->prefix('staff/equipment-releases')->name('staff.equipment-releases.')->group(function () {
     Route::get('/', [EquipmentReleaseController::class, 'index'])->middleware('throttle:equipment-release-read')->name('index');
+    Route::post('/scan', [EquipmentReleaseController::class, 'index'])->middleware('throttle:equipment-release-read')->name('scan');
     Route::get('/{occurrence}', [EquipmentReleaseController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-release-read')->name('show');
     Route::post('/{occurrence}', [EquipmentReleaseController::class, 'store'])->where('occurrence', '[1-9][0-9]{0,19}')
@@ -164,6 +167,7 @@ Route::middleware(['auth', 'verified'])->prefix('staff/equipment-no-shows')->nam
 
 Route::middleware(['auth', 'verified'])->prefix('staff/equipment-returns')->name('staff.equipment-returns.')->group(function () {
     Route::get('/', [EquipmentReturnController::class, 'index'])->middleware('throttle:equipment-return-read')->name('index');
+    Route::post('/scan', [EquipmentReturnController::class, 'index'])->middleware('throttle:equipment-return-read')->name('scan');
     Route::get('/{occurrence}', [EquipmentReturnController::class, 'show'])->where('occurrence', '[1-9][0-9]{0,19}')
         ->middleware('throttle:equipment-return-read')->name('show');
     Route::post('/{occurrence}/preview', [EquipmentReturnController::class, 'preview'])->where('occurrence', '[1-9][0-9]{0,19}')

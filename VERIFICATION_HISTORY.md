@@ -11,11 +11,22 @@ For current instructions, use the [application README](README.md), [Windows quic
 | Submission | [Full regression on 5 December 2026](#submission-regression-on-5-december-2026) |
 | Localhost demo | [Dashboard and requester statuses](#localhost-dashboard-and-requester-statuses) · [Custodian return and closure screens](#custodian-return-and-closure-screens) |
 | Room reservations | [Submission and printable letters](#room-booking-increment-a--17-november-2026) · [Approval and rejection](#increment-b-room-approval-and-rejection) |
+| Equipment QR lookup | [Storage, lookup and QR image checks](#equipment-qr-lookup-on-5-december-2026) |
 | Equipment requests and pickup | [Availability and requests](#equipment-borrowing-for-the-november-27-demo) · [Approval](#equipment-approval-and-rejection-us-12) · [Handover](#equipment-release-at-pickup-us-14) / [Checkout notification (US-19)](#equipment-checkout-notification-us-19) · [Uncollected pickups](#uncollected-equipment-pickups-us-14-ac3) |
 | Equipment after pickup | [Return receipts](#physical-equipment-returns-us-15) / [Partial return notification (US-19)](#equipment-partial-return-notification-us-19) / [Final return notification (US-19)](#equipment-final-return-notification-us-19) · [Damage resolution and loan closure](#damage-resolution-and-loan-closure) / [Closed email (US-19)](#equipment-loan-closure-notification-us-19) · [Missing units and recovery](#missing-equipment-and-physical-recovery) · [Overdue list (US-17)](#overdue-equipment-list-us-17) · [Receipt corrections (US-18)](#equipment-receipt-corrections-us-18) · [Shortage review (US-18)](#equipment-shortage-review-us-18) · [Temporary shelf shortages (US-18)](#temporary-equipment-shelf-shortages-us-18) |
 | Schema and components | [Identity](#d01-user-identity-migration-verification) · [Permissions](#permission-component-installation-and-preparation) · [Audit history](#d21-audit-history-storage) · [Command receipts](#d23-command-receipt-storage) · [Staff scope](#d05-staff-scope-storage) |
 | Accounts and administration | [Eligibility](#c01-eligibility-administration) · [Affiliation catalog](#d02-affiliation-catalog-administration) · [Membership administration](#d03-membership-administration) · [Test mail isolation](#p2-test-mail-isolation) |
 | Earlier milestones | [Development checkpoint overview](#earlier-development-checkpoints) |
+
+## Equipment QR lookup on 5 December 2026
+
+On the QR feature branch, the owner ran the focused storage and lookup tests before adding letter issuance and camera controls. The storage test passed with 4 assertions per profile on in-memory SQLite and disposable MySQL. Three HTTP lookup tests passed with 65 assertions per profile. Each run exited 0. They covered group and occurrence matching, expiration, revocation, pool and ownership restrictions, and the typed-reference fallback.
+
+The application composes Endroid QR Code 6.1.3 for server-side SVG generation with html5-qrcode 2.3.8 for browser decoding. An offline check generated two synthetic SVGs with the letter settings and decoded their rasterized images with the decoder bundled with html5-qrcode. Both payloads matched, and the decoder rejected blank images. Physical camera capture and a printed-letter rehearsal require separate verification.
+
+With letter issuance, replacement and the camera forms in place, the owner ran the seven tests matching `qr_(letter|lookup)`. In-memory SQLite passed all seven with 149 assertions in 3.42 s. Disposable MySQL passed all seven with 149 assertions in 6.19 s. Both runs exited 0.
+
+The owner then ran `npm.cmd run build`. Vite 8.3.0 transformed 29 modules in 2.71 s and exited 0. The generated manifest lists html5-qrcode as a dynamic import of the application JavaScript. Its separate bundle measured 369.28 kB (108.74 kB gzip).
 
 ## Submission regression on 5 December 2026
 

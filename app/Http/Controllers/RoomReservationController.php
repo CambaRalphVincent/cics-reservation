@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\EquipmentBookingPolicy;
+use App\Services\EquipmentReservationService;
 use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
@@ -80,7 +82,25 @@ class RoomReservationController extends ReservationFormController
 
     public function letter(Request $request, string $reservation)
     {
-        return view('reservations.letter', $this->detail($request, $reservation));
+        $data = $this->detail($request, $reservation);
+        if ($data['isEquipment'] && $request->user()->hasVerifiedEmail()) {
+            $lastReturn = $data['occurrences']->whereIn('state', ['pending', 'approved'])->max('ends_at');
+            $data['qrExpiresAt'] = EquipmentBookingPolicy::letterQrExpiry($data['reservation'], $lastReturn, CarbonImmutable::now('UTC'));
+            if ($data['qrExpiresAt'] !== null) {
+                $data['qrExpectedId'] = (string) (DB::table('reference_tokens')->where('group_id', $reservation)
+                    ->whereNull('occurrence_id')->max('id') ?? 0);
+            }
+        }
+
+        return view('reservations.letter', $data);
+    }
+
+    public function issueLetterQr(Request $request, string $reservation, EquipmentReservationService $service)
+    {
+        $data = $this->detail($request, $reservation);
+        $qr = $service->issueLetterQr($request->user(), $reservation, $request->post('expected_qr_id'));
+
+        return response()->view('reservations.letter', [...$data, ...$qr], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function cancelPreview(Request $request, string $reservation)

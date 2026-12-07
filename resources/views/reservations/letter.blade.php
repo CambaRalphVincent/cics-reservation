@@ -7,6 +7,24 @@
         <div class="print-hidden flex gap-4"><a class="underline text-indigo-700" href="{{ route('reservations.show', ['reservation' => $reservation->id]) }}">{{ __('Back to request') }}</a><button type="button" onclick="window.print()" class="underline text-indigo-700">{{ __('Print letter') }}</button></div>
         <h1 class="text-2xl font-semibold">{{ $isEquipment ? __('CICS Laan — Equipment borrowing request') : __('CICS Laan — Room request') }}</h1>
         <p class="break-all">{{ __('Reference:') }} {{ $reservation->public_reference }}</p>
+        @isset ($qrImage)
+            <figure class="equipment-letter-qr flex items-center gap-4 break-inside-avoid">
+                <img src="{{ $qrImage }}" width="128" height="128" alt="{{ __('Equipment pickup and return QR code') }}" />
+                <figcaption>{{ __('Equipment pickup and return') }}<br>
+                    {{ __('QR expires :time (Manila).', ['time' => $qrExpiresAt->setTimezone('Asia/Manila')->format('d M Y H:i')]) }}
+                </figcaption>
+            </figure>
+        @endisset
+        @isset ($qrExpectedId)
+            <form method="post" action="{{ route('reservations.letter-qr', $reservation->id) }}" class="print-hidden space-y-1">
+                @csrf
+                <input type="hidden" name="expected_qr_id" value="{{ $qrExpectedId }}" />
+                <x-secondary-button type="submit">{{ $qrExpectedId === '0' ? __('Add QR code to letter') : __('Replace QR code') }}</x-secondary-button>
+                @if ($qrExpectedId !== '0')
+                    <p class="text-sm text-gray-600">{{ __('Replacing the code stops earlier copies from scanning. Their printed reference still works.') }}</p>
+                @endif
+            </form>
+        @endisset
         <p>{{ __('Current status:') }} {{ ucfirst($state) }}</p>
         <p>{{ $isEquipment ? __('Please review this equipment borrowing request and sign below.') : __('Please review the following room request. Printing this letter does not approve the request.') }}</p>
         <dl class="space-y-4"><div><dt class="font-medium">{{ __('Requester') }}</dt><dd>{{ $snapshots['requester_name'] }}</dd></div><div><dt class="font-medium">{{ __('Affiliation') }}</dt><dd>{{ $snapshots['affiliation_name'] }}</dd></div><div><dt class="font-medium">{{ $isEquipment ? __('Equipment type') : __('Room') }}</dt><dd>{{ $snapshots['resource_label'] }}</dd></div>
@@ -33,6 +51,9 @@
                 .room-letter-card > .print-hidden + h1 { margin-top: 0 !important; }
                 .equipment-letter-card > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
                 .equipment-letter-card > dl > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+                .equipment-letter-card > .equipment-letter-qr { float: right; display: block; width: 38mm; margin: 0 0 2mm 4mm; text-align: center; }
+                .equipment-letter-qr img { width: 30mm; height: 30mm; margin: auto; }
+                .equipment-letter-qr figcaption { font-size: 8pt; line-height: 1.2; }
             }
         </style>
     </div></div></div>

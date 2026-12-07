@@ -22,6 +22,18 @@ class EquipmentBookingPolicy
         ];
     }
 
+    public static function letterQrExpiry(object $group, ?string $lastReturn, CarbonImmutable $now): ?CarbonImmutable
+    {
+        if ($lastReturn === null || ! in_array($group->decision_state, ['pending', 'approved'], true)
+            || ($group->decision_state === 'pending' && RoomBookingPolicy::utc($group->fixed_expiry)->lte($now))) {
+            return null;
+        }
+
+        $expiresAt = RoomBookingPolicy::utc($lastReturn)->addDays(7);
+
+        return $expiresAt->gt($now) ? $expiresAt : null;
+    }
+
     public static function releaseCutoff(CarbonImmutable $pickup, CarbonImmutable $due): CarbonImmutable
     {
         $closing = $pickup->setTimezone('Asia/Manila')->setTimeFromTimeString(self::rules()['handoff_close']);
