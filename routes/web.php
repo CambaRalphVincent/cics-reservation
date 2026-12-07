@@ -17,10 +17,23 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomCatalogController;
 use App\Http\Controllers\RoomDecisionController;
 use App\Http\Controllers\RoomReservationController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
+Route::get('/', function (Request $request) {
+    $catalogCounts = ['room' => 0, 'equipment' => 0];
+    if ($request->user() !== null) {
+        $counts = DB::table('resources')->whereNull('retired_at')
+            ->whereIn('kind', array_keys($catalogCounts))
+            ->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->get();
+
+        foreach ($counts as $row) {
+            $catalogCounts[$row->kind] = (int) $row->total;
+        }
+    }
+
+    return view('welcome', ['catalogCounts' => $catalogCounts]);
 });
 
 Route::get('/dashboard', function () {

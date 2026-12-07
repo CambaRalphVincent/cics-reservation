@@ -1,41 +1,65 @@
-<x-guest-layout>
-    <div class="mb-4 text-sm text-gray-600">
-        {{ __('Verify your current email address using its verification link. You can request another link below or correct the address in your profile. Administrator eligibility confirmation is also required before new reservations.') }}
-    </div>
+@extends('layouts.public')
 
-    @if (session('verification_delivery_failed'))
-        <div class="mb-4 text-sm text-red-600" role="alert">
-            {{ __('Your account was saved, but the verification email could not be sent. Please try resending it.') }}
+@section('title', session('verification_delivery_failed') ? __('Resend your verification email') : __('Check your email'))
+
+@push('page-styles')
+    <style>
+        .verification-panel .auth-heading h1 { font-size: clamp(2.2rem, 3.6vw, 3.2rem); letter-spacing: -.025em; }
+        .verification-panel .auth-form { border: 0; padding: 0; }
+        .verification-address { overflow-wrap: anywhere; }
+        .eligibility-status { display: block; margin-bottom: .2rem; }
+    </style>
+@endpush
+
+@section('content')
+    <section class="auth-panel verification-panel" aria-labelledby="verification-heading">
+        <div class="auth-heading">
+            <p class="college">{{ __('College of Informatics and Computing Sciences') }}</p>
+            <h1 id="verification-heading">@yield('title')</h1>
+            <p class="auth-intro">
+                {{ __('Account email') }}<br>
+                <strong class="verification-address">{{ auth()->user()->email }}</strong>
+            </p>
         </div>
-    @endif
 
-    <a href="{{ route('profile.edit') }}" class="underline text-sm text-gray-600 hover:text-gray-900">
-        {{ __('Correct my email address') }}
-    </a>
+        <div class="auth-form">
+            @if (session('verification_delivery_failed'))
+                <p class="field-error" role="alert">{{ __('Your account was saved, but the verification email could not be sent. Please try resending it.') }}</p>
+            @else
+                @if (session('status') === 'verification-link-sent')
+                    <p class="status" role="status">{{ __('A new verification link has been sent to your current email address.') }}</p>
+                @endif
+                <p>{{ __('Open the verification email and follow the link to verify this address.') }}</p>
+            @endif
 
-    @if (session('status') == 'verification-link-sent')
-        <div class="mb-4 font-medium text-sm text-green-600">
-            {{ __('A new verification link has been sent to your current email address.') }}
-        </div>
-    @endif
+            <p>
+                @switch(auth()->user()->eligibility_state)
+                    @case('pending')
+                        <strong class="eligibility-status">{{ __('Pending approval') }}</strong>
+                        {{ __('You can check availability after verifying your email. An administrator must confirm your eligibility before you can submit a request.') }}
+                        @break
+                    @case('confirmed')
+                        {{ __('An administrator has confirmed your requester eligibility.') }}
+                        @break
+                    @case('withdrawn')
+                        {{ __('Your requester eligibility was withdrawn. New reservations are unavailable.') }}
+                        @break
+                    @default
+                        {{ __('Your requester eligibility needs administrator review.') }}
+                @endswitch
+            </p>
 
-    <div class="mt-4 flex items-center justify-between">
-        <form method="POST" action="{{ route('verification.send') }}">
-            @csrf
-
-            <div>
-                <x-primary-button>
-                    {{ __('Resend Verification Email') }}
-                </x-primary-button>
+            <form method="POST" action="{{ route('verification.send') }}">
+                @csrf
+                <button type="submit" class="submit-button">{{ __('Resend verification email') }}</button>
+            </form>
+            <div class="form-options">
+                <a class="text-link" href="{{ route('profile.edit') }}">{{ __('Correct my email address') }}</a>
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" class="button">{{ __('Log out') }}</button>
+                </form>
             </div>
-        </form>
-
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-
-            <button type="submit" class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
-                {{ __('Log Out') }}
-            </button>
-        </form>
-    </div>
-</x-guest-layout>
+        </div>
+    </section>
+@endsection

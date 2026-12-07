@@ -1,6 +1,6 @@
 # CICS Laan
 
-CICS Laan is the local classroom app for room reservations and equipment borrowing at Batangas State University Alangilan, developed for CS 413 Advanced Software Engineering (1st semester, AY 2026–2027). Requesters can check availability, submit a request, print a letter, and follow its status. Assigned staff review requests and record what happens to equipment from pickup through loan closure. The app uses Laravel 13, Blade, and MySQL 8.
+CICS Laan handles room reservations and shared equipment borrowing for the College of Informatics and Computing Sciences (CICS) at Batangas State University Alangilan. The college occupies one building with five floors and six rooms per floor. The demo uses synthetic room records. CICS Laan was developed for CS 413 Advanced Software Engineering (1st semester, AY 2026–2027). Requesters can check availability, submit a request, print a letter, and follow its status. Assigned staff review requests and record what happens to equipment from pickup through loan closure. The app uses Laravel 13, Blade, and MySQL 8.
 
 ## Start here
 
@@ -18,7 +18,7 @@ CICS Laan is the local classroom app for room reservations and equipment borrowi
 php artisan serve --host=127.0.0.1
 ```
 
-Open `/login` at the address Artisan prints. A styled sign-in form confirms the server and frontend assets are available. Keep the terminal open during the demo and press **Ctrl+C** to stop it.
+Open the address Artisan prints to start the demo on the CICS Laan homepage. Choose **Check room availability** or **Equipment availability** to continue after sign-in. The homepage counts active rooms and equipment types for signed-in users. Choose a room to view its timetable or enter equipment pickup and return dates to check quantities. Signed-in users can also open **Dashboard**. Keep the terminal open during the demo and press **Ctrl+C** to stop it.
 
 On the dashboard, **Your reservations** links to availability and your requests. Assigned staff also see sections for request review, equipment custody, or administration. Open a request in **My reservations** to see its **Reservation status**, **Loan status** for equipment, and **Email delivery**. An approved request can still have an email queued for sending.
 
