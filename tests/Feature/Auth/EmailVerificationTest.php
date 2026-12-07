@@ -23,17 +23,33 @@ function ad06SignedVerificationUrl(User $user, array $overrides = []): string
     ], $overrides));
 }
 
-test('email verification screen can be rendered', function () {
+test('the email verification notice shows the current address and available account actions', function () {
+    $user = User::factory()->unverified()->create(['eligibility_state' => 'pending']);
+
+    $this->actingAs($user)->get(route('verification.notice'))->assertOk()
+        ->assertSeeText('Check your email')->assertSeeText($user->email)
+        ->assertSeeText('Pending approval')
+        ->assertSee(route('verification.send'))->assertSee(route('profile.edit'))->assertSee(route('logout'))
+        ->assertDontSeeText('A new verification link has been sent');
+});
+
+test('a verification delivery failure takes precedence over an earlier sent notice', function () {
     $user = User::factory()->unverified()->create();
 
-    $this->actingAs($user)->get('/verify-email')->assertOk();
+    $this->actingAs($user)->withSession(['verification_delivery_failed' => true, 'status' => 'verification-link-sent'])
+        ->get(route('verification.notice'))->assertOk()
+        ->assertSeeText('Resend your verification email')
+        ->assertSeeText('Your account was saved, but the verification email could not be sent.')
+        ->assertSeeText('Resend verification email')->assertDontSeeText('A new verification link has been sent');
 });
 
 test('email can be verified', function () {
     $user = User::factory()->unverified()->create(['identity_revision' => 7, 'email_revision' => 3]);
     Event::fake([Verified::class]);
 
-    $this->actingAs($user)->post(route('verification.send'))->assertRedirect();
+    $this->actingAs($user)->post(route('verification.send'))->assertRedirect()
+        ->assertSessionHas('status', 'verification-link-sent');
+    $this->get(route('verification.notice'))->assertOk()->assertSeeText('A new verification link has been sent to your current email address.');
     $verificationUrl = null;
     Notification::assertSentTo($user, VerifyEmail::class, function (VerifyEmail $notification, array $channels, User $recipient) use (&$verificationUrl) {
         $verificationUrl = $notification->toMail($recipient)->actionUrl;
@@ -86,7 +102,8 @@ test('a verified pending account can view its dashboard without gaining eligibil
     $user = User::factory()->create(['eligibility_state' => 'pending']);
 
     $this->actingAs($user)->get('/dashboard')->assertOk()
-        ->assertSeeText('Administrator eligibility confirmation is pending');
+        ->assertSeeTextInOrder(['Requester eligibility', 'Pending approval', 'Your email is verified.'])
+        ->assertSee(route('availability.rooms'))->assertSee(route('availability.equipment'));
 
     $this->assertSame('pending', $user->fresh()->eligibility_state);
 });
@@ -205,7 +222,12 @@ test('verification preserves independent eligibility state and does not use iden
     ]);
     $before = $user->fresh();
 
-    $this->actingAs($user)->get($url)->assertRedirect();
+    $this->actingAs($before)->get(route('verification.notice'))->assertOk()->assertSeeText(match ($state) {
+        'pending' => 'Pending approval',
+        'confirmed' => 'An administrator has confirmed your requester eligibility.',
+        'withdrawn' => 'Your requester eligibility was withdrawn. New reservations are unavailable.',
+    });
+    $this->get($url)->assertRedirect();
 
     $stored = $user->fresh();
     $this->assertTrue($stored->hasVerifiedEmail());

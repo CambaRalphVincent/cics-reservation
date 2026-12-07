@@ -44,13 +44,19 @@
 
         <section aria-labelledby="your-reservations" class="rounded-xl bg-indigo-950 p-5 text-white shadow-sm sm:p-7">
             <h2 id="your-reservations" class="text-2xl font-semibold tracking-tight">{{ __('Your reservations') }}</h2>
+            @if ($actor->eligibility_state === 'pending')
+                <p class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    {{ __('Requester eligibility') }}
+                    <strong class="rounded-md bg-amber-100 px-2 py-1 text-amber-900">{{ __('Pending approval') }}</strong>
+                </p>
+            @endif
             <p class="mt-2 max-w-2xl text-sm leading-6 text-indigo-100">
                 @if ($actor->eligibility_state === 'confirmed')
                     {{ __('Your email is verified and your eligibility is confirmed.') }}
                 @elseif ($actor->eligibility_state === 'withdrawn')
                     {{ __('Your eligibility is withdrawn. New reservations are unavailable. Existing records are retained.') }}
                 @elseif ($actor->eligibility_state === 'pending')
-                    {{ __('Your email is verified. Administrator eligibility confirmation is pending.') }}
+                    {{ __('Your email is verified. You can check availability while an administrator reviews your eligibility.') }}
                 @else
                     {{ __('Your account eligibility requires administrator review.') }}
                 @endif

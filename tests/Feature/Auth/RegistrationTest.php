@@ -14,18 +14,41 @@ use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
 
 test('registration screen can be rendered', function () {
-    $response = $this->get('/register');
+    $this->withoutVite();
 
-    $response->assertStatus(200);
+    $response = $this->get('/register')->assertOk()->assertSeeText('CICS Laan');
+
+    $document = new DOMDocument;
+    $this->assertTrue($document->loadHTML($response->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+    $xpath = new DOMXPath($document);
+    $this->assertSame('Create an account', $xpath->evaluate('normalize-space(//h1)'));
+    $form = $xpath->query('//form[@action="'.route('register').'"]')->item(0);
+    $this->assertInstanceOf(DOMElement::class, $form);
+    $this->assertSame('POST', strtoupper($form->getAttribute('method')));
+
+    $this->assertSame(1, $xpath->query('.//input[@name="_token" and @type="hidden"]', $form)->length);
+    $this->assertSame('Full name', $xpath->evaluate('normalize-space(.//label[@for="name"])', $form));
+    $fields = ['name' => ['text', 'name'], 'email' => ['email', 'email'], 'password' => ['password', 'new-password']];
+    foreach ($fields as $name => [$type, $autocomplete]) {
+        $selector = './/input[@name="'.$name.'" and @type="'.$type.'" and @required and @autocomplete="'.$autocomplete.'"]';
+        $this->assertSame(1, $xpath->query($selector, $form)->length, $name);
+    }
+
+    $this->assertSame(0, $xpath->query('.//input[@name="password_confirmation"]', $form)->length);
+    $this->assertSame('8', $xpath->evaluate('string(.//input[@name="password"]/@minlength)', $form));
+    $descriptions = $xpath->evaluate('normalize-space(.//input[@name="password"]/@aria-describedby)', $form);
+    $this->assertContains('password-hint', explode(' ', $descriptions));
+    $this->assertNotSame('', $xpath->evaluate('normalize-space(.//*[@id="password-hint"])', $form));
+    $this->assertSame(1, $xpath->query('.//button[@type="button" and @aria-controls="password"]', $form)->length);
+    $this->assertSame(1, $xpath->query('//main//a[@href="'.route('login').'"]')->length);
 });
 
-test('new users can register', function () {
+test('new users can register with one password entry', function () {
     Notification::fake();
     $response = $this->post('/register', [
         'name' => 'Test User',
         'email' => 'test@example.com',
         'password' => 'password',
-        'password_confirmation' => 'password',
     ]);
 
     $user = User::query()->where('email', 'test@example.com')->firstOrFail();
@@ -55,6 +78,24 @@ test('new users can register', function () {
     $this->assertSame('pending', $snapshot['eligibility_state']);
     $this->get('/dashboard')->assertRedirect(route('verification.notice'));
 });
+
+test('invalid registration passwords create no account or verification email', function (array $passwordFields) {
+    Notification::fake();
+
+    $this->from(route('register'))->post(route('register'), [
+        'name' => 'Test Requester',
+        'email' => 'requester@example.test',
+        ...$passwordFields,
+    ])->assertRedirect(route('register'))->assertSessionHasErrors(['password']);
+
+    $this->assertGuest();
+    $this->assertDatabaseCount('users', 0);
+    Notification::assertNothingSent();
+})->with([
+    'seven characters without confirmation' => [['password' => '1234567']],
+    'different supplied confirmation' => [['password' => 'password', 'password_confirmation' => 'different']],
+    'empty supplied confirmation' => [['password' => 'password', 'password_confirmation' => '']],
+]);
 
 test('registration cannot accept supplied privileges or identity confirmation', function () {
     $confirmer = User::factory()->create();
