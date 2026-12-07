@@ -5,8 +5,10 @@
             <div class="flex">
                 <!-- Logo -->
                 <div class="shrink-0 flex items-center">
-                    <a href="{{ route('dashboard') }}">
-                        <x-application-logo class="block h-9 w-auto fill-current text-gray-800" />
+                    <a href="{{ route('dashboard') }}" aria-label="{{ __('CICS Laan dashboard') }}"
+                        class="inline-flex min-h-11 items-center gap-2 rounded-sm text-xl font-bold tracking-tight text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
+                        <x-application-logo class="h-7 w-7 text-indigo-700" />
+                        <span>CICS Laan</span>
                     </a>
                 </div>
 

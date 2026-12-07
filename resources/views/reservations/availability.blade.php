@@ -1,19 +1,120 @@
 <x-app-layout>
-    <x-slot name="header"><h2 class="font-semibold text-xl text-gray-800">{{ __('Room availability') }}</h2></x-slot>
-    <div class="py-10"><div class="max-w-6xl mx-auto sm:px-6 lg:px-8"><div class="bg-white p-6 shadow-sm sm:rounded-lg space-y-6">
-        <a class="underline text-indigo-700" href="{{ route('reservations.index') }}">{{ __('My reservations') }}</a>
-        <p class="text-sm text-gray-600">{{ __('Select a room to review its timetable and current commitments. Requester details are private. Availability can change before submission.') }}</p>
-        <p class="text-sm text-gray-600">{{ __('Classes, live Pending holds, approved reservations, holidays and closures block conflicting requests. An exam marker alone does not block a single-occurrence request unless a closure also applies.') }}</p>
-        <ul class="flex flex-wrap gap-4">@forelse ($rooms as $room)<li><a class="underline text-indigo-700" href="{{ route('availability.rooms', ['resource_id' => $room->id]) }}">{{ $room->label }}</a></li>@empty<li>{{ __('No active rooms are available.') }}</li>@endforelse</ul>{{ $rooms->links() }}
-        @if ($failure)<p class="text-red-700" role="alert">{{ $failure }}</p>@endif
-        @if ($availability)
-            <h3 class="font-semibold text-lg">{{ $availability['resource']['label'] }}</h3>
-            <p>{{ __('Week starting') }} {{ $availability['week_start'] }} · {{ __('Asia/Manila') }}</p>
-            <div class="flex flex-wrap gap-4"><a class="underline text-indigo-700" href="{{ route('availability.rooms', ['resource_id' => $availability['resource']['id'], 'week' => $availability['previous_week']]) }}">{{ __('Previous week') }}</a><a class="underline text-indigo-700" href="{{ route('availability.rooms', ['resource_id' => $availability['resource']['id'], 'week' => $availability['next_week']]) }}">{{ __('Next week') }}</a><a class="underline text-indigo-700" href="{{ route('reservations.create', ['resource_id' => $availability['resource']['id']]) }}">{{ __('Request this room') }}</a></div>
-            <p class="text-sm text-gray-600">{{ __('Timetable baseline reviewed:') }} {{ \Carbon\CarbonImmutable::parse($availability['last_import_at'], 'UTC')->setTimezone('Asia/Manila')->format('d M Y H:i') }}</p>
-            <div class="overflow-x-auto"><table class="min-w-full text-sm text-left"><thead><tr class="border-b"><th class="p-3">{{ __('Start (Manila)') }}</th><th class="p-3">{{ __('End (Manila)') }}</th><th class="p-3">{{ __('Calendar entry') }}</th></tr></thead><tbody>
-            @forelse ($availability['intervals'] as $interval)<tr class="border-b"><td class="p-3">{{ \Carbon\CarbonImmutable::parse($interval['starts_at'], 'UTC')->setTimezone('Asia/Manila')->format('D d M H:i') }}</td><td class="p-3">{{ \Carbon\CarbonImmutable::parse($interval['ends_at'], 'UTC')->setTimezone('Asia/Manila')->format('D d M H:i') }}</td><td class="p-3">{{ ucfirst($interval['state']) }}</td></tr>@empty<tr><td colspan="3" class="p-3">{{ __('No recorded calendar entries in this week. Timing and term rules still apply.') }}</td></tr>@endforelse
-            </tbody></table></div>
-        @endif
-    </div></div></div>
+    @php
+        $listQuery = request()->only('cursor');
+    @endphp
+    <div class="room-availability">
+        <div class="room-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            @if ($availability)
+                @php
+                    $room = $availability['resource'];
+                    $roomQuery = ['resource_id' => $room['id'], ...$listQuery];
+                    $weekStart = \Carbon\CarbonImmutable::parse($availability['week_start'], 'Asia/Manila');
+                    $reviewed = \Carbon\CarbonImmutable::parse($availability['last_import_at'], 'UTC')->setTimezone('Asia/Manila');
+                    $entryDescriptions = [
+                        'class' => ['Unavailable', 'Scheduled class'],
+                        'pending' => ['Unavailable', 'Held for a pending request'],
+                        'approved' => ['Unavailable', 'Approved reservation'],
+                        'holiday' => ['Unavailable', 'Holiday closure'],
+                        'closure' => ['Unavailable', 'Room closure'],
+                        'exam' => ['Exam notice', 'For a single booking, check for other entries that block this time.'],
+                    ];
+                @endphp
+                <a class="room-back" href="{{ route('availability.rooms', $listQuery) }}">
+                    <span aria-hidden="true">←</span> {{ __('Choose another room') }}
+                </a>
+                <div class="room-heading">
+                    <h1>{{ $room['label'] }}</h1>
+                    <a class="room-request" href="{{ route('reservations.create', ['resource_id' => $room['id']]) }}">
+                        {{ __('Request this room') }}
+                    </a>
+                </div>
+
+                <section class="room-week" aria-labelledby="room-week-heading">
+                    <div class="week-toolbar">
+                        <div>
+                            <h2 id="room-week-heading">{{ __('Week of') }} <time datetime="{{ $availability['week_start'] }}">{{ $weekStart->format('F j, Y') }}</time></h2>
+                            <p>{{ __('All times are in Manila time.') }} @if ($availability['intervals']) {{ __('Choose a time outside the periods marked unavailable.') }} @endif</p>
+                        </div>
+                        <nav class="week-navigation" aria-label="{{ __('Timetable weeks') }}">
+                            <a href="{{ route('availability.rooms', [...$roomQuery, 'week' => $availability['previous_week']]) }}"><span aria-hidden="true">←</span> {{ __('Previous week') }}</a>
+                            <a href="{{ route('availability.rooms', [...$roomQuery, 'week' => $availability['next_week']]) }}">{{ __('Next week') }} <span aria-hidden="true">→</span></a>
+                        </nav>
+                    </div>
+
+                    @if ($availability['intervals'])
+                        <ul class="room-entries" aria-label="{{ __('Room timetable in Manila time') }}">
+                            @foreach (collect($availability['intervals'])->sortBy('starts_at') as $interval)
+                                @php
+                                    $start = \Carbon\CarbonImmutable::parse($interval['starts_at'], 'UTC')->setTimezone('Asia/Manila');
+                                    $end = \Carbon\CarbonImmutable::parse($interval['ends_at'], 'UTC')->setTimezone('Asia/Manila');
+                                    [$status, $reason] = $entryDescriptions[$interval['state']] ?? ['Calendar notice', ucfirst($interval['state'])];
+                                @endphp
+                                <li>
+                                    <div class="entry-when">
+                                        @if ($start->isSameDay($end))
+                                            <time class="entry-date" datetime="{{ $start->toDateString() }}">{{ $start->format('l, F j, Y') }}</time>
+                                            <div class="entry-hours">
+                                                <time datetime="{{ $start->toAtomString() }}">{{ $start->format('g:i A') }}</time>
+                                                {{ __('to') }}
+                                                <time datetime="{{ $end->toAtomString() }}">{{ $end->format('g:i A') }}</time>
+                                            </div>
+                                        @else
+                                            <div>{{ __('From') }} <time datetime="{{ $start->toAtomString() }}">{{ $start->format('l, F j, Y') }} {{ __('at') }} {{ $start->format('g:i A') }}</time></div>
+                                            <div>{{ __('Until') }} <time datetime="{{ $end->toAtomString() }}">{{ $end->format('l, F j, Y') }} {{ __('at') }} {{ $end->format('g:i A') }}</time></div>
+                                        @endif
+                                    </div>
+                                    <div class="entry-booking">
+                                        <strong>{{ __($status) }}</strong>
+                                        <span>{{ __($reason) }}</span>
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p class="room-empty">{{ __('No calendar entries this week. Booking rules still apply.') }}</p>
+                    @endif
+
+                    <p class="room-note">
+                        {{ __('Base timetable last reviewed on') }} <time datetime="{{ $reviewed->toAtomString() }}">{{ $reviewed->format('F j, Y') }} {{ __('at') }} {{ $reviewed->format('g:i A') }}</time> {{ __('(Manila). Requester details are private.') }}
+                    </p>
+                </section>
+
+                <details class="room-rules">
+                    <summary>{{ __('What can block a booking?') }}</summary>
+                    <p>{{ __('Classes, active pending holds, approved reservations, holidays, and closures block overlapping requests. On an exam date, single bookings follow the usual conflict and closure rules. Availability can change before you submit.') }}</p>
+                </details>
+            @else
+                <h1>{{ __('Room availability') }}</h1>
+                <p class="room-lead">{{ __('Choose a room to view its weekly timetable.') }}</p>
+
+                @if ($failure)
+                    <div class="room-alert" role="alert">
+                        <strong>{{ __('Timetable unavailable') }}</strong>
+                        <p>{{ $failure }}</p>
+                    </div>
+                @endif
+
+                @php
+                    $verified = auth()->user()->hasVerifiedEmail();
+                @endphp
+                @unless ($verified)
+                    <p class="room-note">{{ __('Verify your email to open a weekly timetable.') }}</p>
+                @endunless
+
+                <ul class="room-list" aria-label="{{ __('Rooms') }}">
+                    @forelse ($rooms as $room)
+                        <li>
+                            <a class="room-row" href="{{ $verified ? route('availability.rooms', ['resource_id' => $room->id, ...$listQuery]) : route('verification.notice') }}">
+                                <span class="room-name">{{ $room->label }}</span>
+                                <span class="room-row-action">{{ $verified ? __('View timetable') : __('Verify email') }} <span aria-hidden="true">→</span></span>
+                            </a>
+                        </li>
+                    @empty
+                        <li class="room-empty">{{ __('No active rooms are listed.') }}</li>
+                    @endforelse
+                </ul>
+                {{ $rooms->links() }}
+            @endif
+        </div>
+    </div>
 </x-app-layout>
