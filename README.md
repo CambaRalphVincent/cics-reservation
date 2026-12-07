@@ -26,7 +26,7 @@ On the dashboard, **Your reservations** links to availability and your requests.
 
 Use a verified, eligible requester with a confirmed membership in an active affiliation. Use a second browser session for the staff reviewer assigned to the room.
 
-1. From the requester dashboard, open **View room availability**, choose a bookable time, preview the request, and submit it. **My reservations** shows the reference. Open the request to see **Pending approval** and the printable letter.
+1. From the requester dashboard, open **View room availability** and choose a room to see its weekly timetable in Manila time. Use **Previous week** or **Next week** to review your dates. Select **Request this room**, enter the date and time, preview the request, and submit it. **My reservations** shows the reference. Open the request to see **Pending approval** and the printable letter.
 2. As the reviewer, open **Review assigned room requests**. Match the reference to the signed paper before approving. If rejecting, enter the reason for the requester.
 3. Refresh **My reservations** as the requester. Check the decision and the reviewer in the history. Open **View printable letter** to see the submitted room and schedule.
 

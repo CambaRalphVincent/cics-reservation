@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Reservations;
 
+use App\Models\User;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Closure;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -162,6 +165,9 @@ class RoomReservationTest extends TestCase
         $before = Fixtures::state();
         $this->assertStatus(409, fn () => $this->service()->preview($fixture['requester'], [...$fixture['input'], 'resource_id' => $room]));
         $this->assertStatus(409, fn () => $this->service()->availability($fixture['requester'], $room, '2026-11-16'));
+        $this->actingAs($fixture['requester'])->get(route('availability.rooms', ['resource_id' => $room, 'week' => '2026-11-16']))
+            ->assertOk()->assertSee('role="alert"', false)->assertSeeText('This room is not covered by the reviewed active timetable.')
+            ->assertDontSeeText('No calendar entries this week.')->assertDontSeeText('Request this room');
         $this->assertSame($before, Fixtures::state());
     }
 
@@ -385,6 +391,74 @@ class RoomReservationTest extends TestCase
         $this->assertSame($before, Fixtures::state());
     }
 
+    public function test_room_availability_picker_opens_the_selected_week_and_keeps_booking_actions_in_context(): void
+    {
+        $fixture = Fixtures::make();
+        $this->actingAs($fixture['reviewer']);
+        $room = ['resource_id' => $fixture['room']];
+        $label = DB::table('resources')->where('id', $fixture['room'])->value('label');
+
+        $picker = $this->get(route('availability.rooms'))->assertOk()
+            ->assertDontSeeText('Request this room');
+        $pickerDom = $this->availabilityMarkup($picker->getContent());
+        $this->assertSame('Room availability', $pickerDom->evaluate('normalize-space(//h1)'));
+        $rowText = $pickerDom->evaluate('normalize-space(//main//a[@href="'.route('availability.rooms', $room).'"])');
+        $this->assertStringContainsString($label, $rowText);
+        $this->assertStringContainsString('View timetable', $rowText);
+
+        $week = $this->get(route('availability.rooms', [...$room, 'week' => '2026-11-16']))->assertOk()
+            ->assertSeeText('No calendar entries this week. Booking rules still apply.');
+        $weekDom = $this->availabilityMarkup($week->getContent());
+        $this->assertSame($label, $weekDom->evaluate('normalize-space(//h1)'));
+        $this->assertStringContainsString('What can block a booking?', $weekDom->evaluate('normalize-space(//main//details/summary)'));
+        $destinations = [
+            'Choose another room' => route('availability.rooms'),
+            'Previous week' => route('availability.rooms', [...$room, 'week' => '2026-11-09']),
+            'Next week' => route('availability.rooms', [...$room, 'week' => '2026-11-23']),
+            'Request this room' => route('reservations.create', $room),
+        ];
+        foreach ($destinations as $action => $url) {
+            $this->assertStringContainsString($action, $weekDom->evaluate('normalize-space(//main//a[@href="'.$url.'"])'));
+        }
+
+        $fixture['requester']->forceFill(['email_verified_at' => null])->save();
+        $unverified = $this->actingAs($fixture['requester'])->get(route('availability.rooms'))->assertOk()
+            ->assertSeeText($label)->assertDontSeeText('View timetable')->assertDontSee(route('availability.rooms', $room));
+        $verifyRow = '//main//a[@href="'.route('verification.notice').'" and contains(., "'.$label.'")]';
+        $this->assertStringContainsString('Verify email', $this->availabilityMarkup($unverified->getContent())->evaluate('normalize-space('.$verifyRow.')'));
+    }
+
+    public function test_room_timetable_displays_local_dates_and_times_for_same_day_and_overnight_entries(): void
+    {
+        $this->actingAs(User::factory()->make(['id' => 1]));
+        $page = $this->view('reservations.availability', [
+            'rooms' => [], 'failure' => null,
+            'availability' => [
+                'resource' => ['id' => '12', 'label' => 'Synthetic seminar room'],
+                'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',
+                'last_import_at' => '2026-12-01 00:00:00',
+                'intervals' => [
+                    ['starts_at' => '2026-12-11 02:00:00', 'ends_at' => '2026-12-11 03:00:00', 'state' => 'approved'],
+                    ['starts_at' => '2026-12-11 15:30:00', 'ends_at' => '2026-12-11 17:00:00', 'state' => 'exam'],
+                ],
+            ],
+        ]);
+
+        $dom = $this->availabilityMarkup((string) $page);
+        $entries = $dom->query('//main//*[contains(concat(" ", normalize-space(@class), " "), " room-entries ")]/li');
+        $this->assertCount(2, $entries);
+        $sameDay = $dom->evaluate('normalize-space(.)', $entries->item(0));
+        $this->assertStringContainsString('Friday, December 11, 2026', $sameDay);
+        $this->assertStringContainsString('10:00 AM to 11:00 AM', $sameDay);
+        $this->assertStringContainsString('Unavailable', $sameDay);
+        $this->assertStringContainsString('Approved reservation', $sameDay);
+
+        $overnight = $dom->evaluate('normalize-space(.)', $entries->item(1));
+        $this->assertMatchesRegularExpression('/From.*Friday, December 11, 2026.*11:30 PM.*Until.*Saturday, December 12, 2026.*1:00 AM/', $overnight);
+        $this->assertStringContainsString('Exam notice', $overnight);
+        $this->assertStringNotContainsString('Unavailable', $overnight);
+    }
+
     public function test_shared_availability_hides_requester_and_purpose(): void
     {
         $fixture = Fixtures::make();
@@ -447,6 +521,14 @@ class RoomReservationTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-20 01:00:00', 'UTC'));
         $this->assertStatus(409, fn () => $this->service()->cancel($fixture['requester'], $result['group_id'], [...$input, 'expected_version' => '0']));
         $this->assertSame($before, Fixtures::state());
+    }
+
+    private function availabilityMarkup(string $html): DOMXPath
+    {
+        $document = new DOMDocument;
+        $this->assertTrue($document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+
+        return new DOMXPath($document);
     }
 
     private function service(): RoomReservationService

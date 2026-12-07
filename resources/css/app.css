@@ -1,3 +1,71 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.room-availability {
+    --paper: #faf9f6;
+    --ink: #232421;
+    --muted: #595a54;
+    --line: #d8d8cf;
+    --accent: #4338ca;
+    min-height: calc(100vh - 4rem);
+    background: var(--paper);
+    color: var(--ink);
+}
+.room-content { padding-block: clamp(2rem, 5vw, 4.5rem); }
+.room-content h1, .room-content h2 {
+    font-family: Baskervville, Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    letter-spacing: -.023em;
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+}
+.room-content h1 { font-size: clamp(2.4rem, 4.7vw, 4rem); }
+.room-content h2 { font-size: clamp(1.45rem, 2.6vw, 2rem); }
+.room-lead { margin-top: .75rem; font-size: 1.05rem; color: var(--muted); }
+.room-content :is(a, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.room-list, .room-week { margin-block: clamp(1.5rem, 3.5vw, 2.75rem) 1.25rem; border-block: 1px solid var(--line); }
+.room-list > li + li { border-top: 1px solid var(--line); }
+.room-row, .room-heading, .week-toolbar, .week-navigation { display: flex; align-items: center; }
+.room-row, .room-heading, .week-toolbar { justify-content: space-between; gap: 1rem; }
+.room-row { min-height: 5rem; padding: 1rem clamp(.65rem, 1.65vw, 1.5rem); }
+.room-name { min-width: 0; font-size: clamp(1.1rem, 2vw, 1.45rem); font-weight: 600; overflow-wrap: anywhere; }
+.room-row-action, .room-back, .week-navigation a { display: inline-flex; gap: .5rem; align-items: center; color: var(--accent); }
+.room-row-action { flex: none; font-weight: 600; font-size: .9rem; }
+.room-row:is(:hover, :focus-visible) { background: #eeedf8; }
+.room-row:is(:hover, :focus-visible) .room-name, .room-back:hover, .week-navigation a:hover, .room-rules summary:hover {
+    color: var(--accent); text-decoration: underline; text-underline-offset: .2em;
+}
+.room-back { margin-bottom: .7rem; min-height: 44px; }
+.room-heading, .week-toolbar, .week-navigation { flex-wrap: wrap; }
+.room-request {
+    display: inline-flex; align-items: center; min-height: 44px; padding: .6rem 1.15rem;
+    border-radius: .4rem; background: var(--accent); color: white; font-weight: 600;
+}
+.room-request:hover { background: #342aa1; }
+.week-toolbar { padding-block: 1.15rem; }
+.week-toolbar p, .room-note { font-size: .9rem; color: var(--muted); }
+.week-toolbar p { margin-top: .3rem; }
+.week-navigation { gap: .25rem; }
+.week-navigation a { min-height: 44px; padding-inline: .625rem; font-size: .95rem; }
+.room-entries > li {
+    display: grid; grid-template-columns: min(48%, 26rem) minmax(0, 1fr); gap: .5rem 1.5rem;
+    padding: 1rem clamp(.65rem, 1.65vw, 1.5rem); border-block-start: 1px solid var(--line);
+}
+.room-entries > li:last-child { border-block-end: 1px solid var(--line); }
+.entry-date, .entry-booking strong { display: block; font-weight: 600; }
+.entry-hours, .entry-booking span { display: block; margin-top: .15rem; }
+.entry-hours time { white-space: nowrap; }
+.entry-when time { font-variant-numeric: tabular-nums; }
+.entry-booking span { color: var(--muted); }
+.room-empty { padding: 1.4rem .75rem; color: var(--muted); }
+.room-week .room-empty { border-top: 1px solid var(--line); }
+.room-note { margin-block: .9rem; }
+.room-rules summary { width: fit-content; max-width: 100%; padding-block: .65rem; color: var(--accent); font-weight: 600; cursor: pointer; }
+.room-rules p { max-width: 68ch; margin-top: .25rem; color: var(--muted); }
+.room-alert { margin-top: 1.5rem; padding: .75rem 1rem; border-left: 3px solid #b45309; background: #fff6e8; }
+@media (max-width: 32rem) {
+    .room-row { flex-wrap: wrap; gap: .25rem .75rem; }
+    .room-entries > li { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+    .entry-booking { font-size: .95rem; }
+}
