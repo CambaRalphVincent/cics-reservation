@@ -108,6 +108,7 @@ test('administrative titles adjacent permissions and blanket gates do not author
     foreach (['memberships.index', 'memberships.create'] as $route) {
         $this->get(route($route))->assertForbidden()->assertDontSee($target->email);
     }
+    $this->get(route('memberships.create', ['account_search' => 'private-membership']))->assertForbidden()->assertDontSee($target->email);
     foreach ([$id, '999999999'] as $candidate) {
         $this->get(route('memberships.show', $candidate))->assertForbidden()->assertDontSee($target->email);
         $this->post(route('memberships.update', $candidate), c01MembershipInput($target, $affiliation, ['action' => 'confirm']))->assertForbidden();
@@ -554,6 +555,95 @@ test('service authorization rechecks current email verification before accepting
     $this->assertSame($before, c01MembershipStoredState());
 });
 
+test('adding a membership keeps duplicate names distinct through account selection and review', function () {
+    $actor = c01MembershipActor();
+    $name = 'Demo Officer';
+    $first = User::factory()->create(['name' => $name, 'email' => 'officer@example.test']);
+    $second = User::factory()->create(['name' => $name, 'email' => 'officer+demo@example.test']);
+    $affiliation = c01MembershipAffiliation(['name' => 'Demo Club']);
+    $selection = ['user_id' => (string) $second->id, 'affiliation_id' => $affiliation];
+
+    $this->actingAs($actor)->get(route('memberships.create'))->assertOk()
+        ->assertSeeText($first->email)->assertSeeText($second->email)->assertDontSeeText('Add pending membership');
+    $this->get(route('memberships.create', ['user_id' => $second->id]))->assertOk()
+        ->assertSeeText($second->email)->assertDontSeeText($first->email)
+        ->assertSeeText('Demo Club')->assertDontSeeText('Add pending membership');
+    $this->get(route('memberships.create', $selection))->assertOk()
+        ->assertSeeText($second->email)->assertDontSeeText($first->email)->assertSeeText('Demo Club')
+        ->assertSee(route('memberships.create', ['affiliation_id' => $affiliation, 'fresh' => 1]))
+        ->assertSee(route('memberships.create', ['user_id' => $second->id, 'fresh' => 1]))
+        ->assertSeeText('Add pending membership');
+    $this->assertDatabaseCount('user_affiliations', 0);
+});
+
+test('membership account search finds users beyond the first page and preserves the selected affiliation', function () {
+    $actor = c01MembershipActor();
+    $affiliation = c01MembershipAffiliation(['name' => 'Demo Robotics Club']);
+    User::factory()->count(20)->create(['name' => 'Demo Outreach Officer']);
+    $last = User::factory()->create(['name' => 'Demo Outreach Officer', 'email' => 'officer+rehearsal@directory.example.test']);
+    User::factory()->create(['name' => 'Different Member', 'email' => 'different@directory.example.test']);
+
+    $this->actingAs($actor)->get(route('memberships.create', ['account_search' => ' ']))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->count() === 20 && $users->hasMorePages())
+        ->assertDontSeeText($last->email);
+
+    $this->get(route('memberships.create', ['account_search' => '+REHEARSAL@directory']))->assertOk()
+        ->assertSeeText($last->email)
+        ->assertViewHas('users', fn ($users) => $users->pluck('email')->all() === [$last->email]);
+    $query = ['account_search' => 'oUtReAcH', 'affiliation_id' => $affiliation];
+    $first = $this->get(route('memberships.create', $query))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->count() === 20 && $users->hasMorePages())
+        ->assertDontSeeText($last->email);
+    $next = $this->get($first->viewData('users')->nextPageUrl())->assertOk()
+        ->assertSeeText($last->email)->assertSeeText('Demo Robotics Club')
+        ->assertViewHas('users', fn ($users) => $users->pluck('email')->all() === [$last->email]);
+
+    $document = new DOMDocument;
+    $this->assertTrue($document->loadHTML($next->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+    $xpath = new DOMXPath($document);
+    $select = $xpath->evaluate('string(//main//a[contains(., "'.$last->email.'")]/@href)');
+    $this->assertNotSame('', $select);
+    $this->get($select)->assertOk()
+        ->assertViewHas('userId', (string) $last->id)->assertViewHas('affiliationId', $affiliation)
+        ->assertSeeText($last->email)->assertSeeText('Demo Robotics Club')->assertSeeText('Add pending membership');
+    $this->assertDatabaseCount('user_affiliations', 0);
+});
+
+test('membership account search matches literal punctuation in names and email addresses', function () {
+    $actor = c01MembershipActor();
+    $match = User::factory()->create(['name' => 'Demo 50% Club', 'email' => 'club_list@example.test']);
+    $other = User::factory()->create(['name' => 'Demo 500 Club', 'email' => 'clubxlist@example.test']);
+    $this->actingAs($actor);
+
+    foreach (['50%', 'club_list'] as $search) {
+        $this->get(route('memberships.create', ['account_search' => $search]))->assertOk()
+            ->assertSeeText($match->email)->assertDontSeeText($other->email);
+    }
+    $this->get(route('memberships.create', ['account_search' => str_repeat('z', 255)]))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->isEmpty());
+});
+
+test('membership review shows confirmation and withdrawal in Manila time in the details and retained history', function () {
+    $actor = c01MembershipActor();
+    $target = User::factory()->create();
+    $affiliation = c01MembershipAffiliation();
+    $confirmedUtc = '2026-12-07 08:24:12.017059';
+    $withdrawnUtc = '2026-12-07 16:05:17.750000';
+    $old = c01MembershipFixture($target, $affiliation, [
+        'confirmed_by' => $actor->id, 'confirmed_at' => $confirmedUtc, 'withdrawn_at' => $withdrawnUtc,
+    ]);
+    $pending = c01MembershipFixture($target, $affiliation);
+    $confirmedLocal = 'December 7, 2026 at 4:24 PM';
+    $withdrawnLocal = 'December 8, 2026 at 12:05 AM';
+
+    $this->actingAs($actor)->get(route('memberships.show', $old))->assertOk()
+        ->assertSeeText('Confirmed at (Manila)')->assertSeeText('Withdrawn at (Manila)')
+        ->assertSeeTextInOrder([$confirmedLocal, $withdrawnLocal, 'Membership history', $confirmedLocal, $withdrawnLocal])
+        ->assertDontSeeText($confirmedUtc)->assertDontSeeText($withdrawnUtc);
+    $this->get(route('memberships.show', $pending))->assertOk()
+        ->assertSeeTextInOrder(['Not confirmed', 'Not withdrawn', 'Membership history', $confirmedLocal, $withdrawnLocal]);
+});
+
 test('membership pages escape names and bound the pending queue selectors and retained history', function () {
     $actor = c01MembershipActor();
     $target = User::factory()->create(['name' => '<script>alert("member")</script>']);
@@ -601,6 +691,9 @@ test('membership query boundaries reject unsupported states and array selectors 
     }
     foreach (['user_id', 'affiliation_id'] as $field) {
         $this->get(route('memberships.create', [$field => ['1']]))->assertUnprocessable();
+    }
+    foreach ([['invalid'], str_repeat('z', 256)] as $search) {
+        $this->get(route('memberships.create', ['account_search' => $search]))->assertUnprocessable();
     }
     $this->get(route('memberships.index', ['cursor' => ['invalid']]))->assertUnprocessable();
     foreach (['not-a-cursor', base64_encode('{"id":1.5,"_pointsToNextItems":true}'), str_repeat('a', 513)] as $cursor) {

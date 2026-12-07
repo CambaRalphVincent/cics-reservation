@@ -36,8 +36,11 @@ class EquipmentReservationController extends ReservationFormController
             [$status, $errors] = $this->formErrors($exception);
         }
 
+        $choices = $this->resourceChoices($request, 'equipment');
+
         return response()->view('equipment-reservations.availability', [
-            ...$this->resourceChoices($request, 'equipment'),
+            ...$choices,
+            'canStartRequest' => $choices['selectedResource'] !== null && $this->canStartRequest($request->user()),
             'week' => $week, 'interval' => $interval, 'draft' => $draft, 'failure' => $errors,
         ], $status);
     }

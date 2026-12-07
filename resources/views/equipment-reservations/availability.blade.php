@@ -8,8 +8,18 @@
                 <a class="availability-back" href="{{ route('availability.equipment', $listQuery) }}">
                     <span aria-hidden="true">←</span> {{ __('Choose other equipment') }}
                 </a>
-                <h1>{{ $selectedResource->label }}</h1>
-                <p class="availability-lead">{{ __('Check how many units you can borrow from pickup through return.') }}</p>
+                @php
+                    $requestQuery = $interval ? $draft : ['resource_id' => $selectedResource->id];
+                @endphp
+                <div class="availability-heading">
+                    <h1>{{ $selectedResource->label }}</h1>
+                    @if ($canStartRequest)
+                        <a class="availability-button" href="{{ route('equipment-reservations.create', $requestQuery) }}">
+                            {{ __('Request this equipment') }}
+                        </a>
+                    @endif
+                </div>
+                <p class="availability-lead">{{ __('Check how many units are available from pickup through return.') }}</p>
             @else
                 <h1>{{ __('Equipment availability') }}</h1>
                 <p class="availability-lead">{{ __('Choose an equipment type to check how many units are available for your dates.') }}</p>
@@ -39,8 +49,6 @@
                 {{ $resources->links() }}
             @else
                 @php
-                    $selection = ['resource_id' => $selectedResource->id];
-                    $requestQuery = $interval ? $draft : $selection;
                     $field = static fn (string $name): string => is_string($draft[$name] ?? null) ? $draft[$name] : '';
                     $manila = static fn (string $utc) => \Carbon\CarbonImmutable::parse($utc, 'UTC')->setTimezone('Asia/Manila');
                     $units = static fn (int $count) => trans_choice('{0} No units available|{1} 1 unit available|[2,*] :count units available', $count);
@@ -78,8 +86,6 @@
                     </div>
                     <button class="availability-button" type="submit">{{ __('Check available quantity') }}</button>
                 </form>
-
-                <a class="equipment-request-link" href="{{ route('equipment-reservations.create', $requestQuery) }}">{{ __('Request this equipment') }} <span aria-hidden="true">→</span></a>
 
                 @if ($week)
                     @php

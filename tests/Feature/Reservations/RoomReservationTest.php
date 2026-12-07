@@ -420,7 +420,7 @@ class RoomReservationTest extends TestCase
     public function test_room_availability_picker_opens_the_selected_week_and_keeps_booking_actions_in_context(): void
     {
         $fixture = Fixtures::make();
-        $this->actingAs($fixture['reviewer']);
+        $this->actingAs($fixture['requester']);
         $room = ['resource_id' => $fixture['room']];
         $label = DB::table('resources')->where('id', $fixture['room'])->value('label');
 
@@ -457,8 +457,10 @@ class RoomReservationTest extends TestCase
     public function test_room_timetable_displays_local_dates_and_times_for_same_day_and_overnight_entries(): void
     {
         $this->actingAs(User::factory()->make(['id' => 1]));
+        // Direct view rendering skips the HTTP kernel that normally binds the signed-in user.
+        request()->setUserResolver($this->app['auth']->userResolver());
         $page = $this->view('reservations.availability', [
-            'rooms' => [], 'failure' => null,
+            'rooms' => [], 'failure' => null, 'canStartRequest' => false,
             'availability' => [
                 'resource' => ['id' => '12', 'label' => 'Synthetic seminar room'],
                 'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',

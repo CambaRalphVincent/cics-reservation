@@ -80,6 +80,12 @@ abstract class ReservationFormController extends Controller
             ->where(fn (Builder $scope) => $scope->whereNull('token.occurrence_id')->orWhereColumn('token.occurrence_id', 'o.id')));
     }
 
+    protected function canStartRequest(User $user): bool
+    {
+        return $user->hasVerifiedEmail() && $user->hasConfirmedRequesterEligibility()
+            && $this->bookingMemberships($user)->exists();
+    }
+
     protected function bookingMemberships(User $user): Builder
     {
         return DB::table('user_affiliations as memberships')

@@ -26,8 +26,8 @@
 :is(.availability-content, .dashboard-content) :is(a, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .availability-list, .room-week { margin-block: clamp(1.5rem, 3.5vw, 2.75rem) 1.25rem; border-block: 1px solid var(--line); }
 .availability-list > li + li { border-top: 1px solid var(--line); }
-.availability-row, .room-heading, .week-toolbar, .week-navigation { display: flex; align-items: center; }
-.availability-row, .room-heading, .week-toolbar { justify-content: space-between; gap: 1rem; }
+.availability-row, .availability-heading, .week-toolbar, .week-navigation { display: flex; align-items: center; }
+.availability-row, .availability-heading, .week-toolbar { justify-content: space-between; gap: 1rem; }
 .availability-row { min-height: 5rem; padding: 1rem clamp(.65rem, 1.65vw, 1.5rem); }
 .availability-name { min-width: 0; font-size: clamp(1.1rem, 2vw, 1.45rem); font-weight: 600; overflow-wrap: anywhere; }
 .availability-row-action, .availability-back, .week-navigation a { display: inline-flex; gap: .5rem; align-items: center; color: var(--accent); }
@@ -37,7 +37,7 @@
     color: var(--accent); text-decoration: underline; text-underline-offset: .2em;
 }
 .availability-back { margin-bottom: .7rem; min-height: 44px; }
-.room-heading, .week-toolbar, .week-navigation { flex-wrap: wrap; }
+.availability-heading, .week-toolbar, .week-navigation { flex-wrap: wrap; }
 .availability-button {
     display: inline-flex; align-items: center; min-height: 44px; padding: .6rem 1.15rem;
     border-radius: .4rem; background: var(--accent); color: white; font-weight: 600;
@@ -80,7 +80,6 @@
 .equipment-result { border-inline-start: 3px solid var(--accent); padding: .75rem 1rem; margin-top: 1.25rem; background: #eeedf8; }
 .equipment-result > strong { font-weight: 650; font-size: 1.15rem; }
 .equipment-result p { margin-top: .25rem; }
-.equipment-request-link { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin-top: .5rem; color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
 .equipment-stock-summary { border-inline-start: 3px solid var(--accent); padding: .3rem 1rem; }
 .equipment-stock-summary strong { font-weight: 650; }
 .equipment-stock-summary p + p { margin-top: .3rem; }

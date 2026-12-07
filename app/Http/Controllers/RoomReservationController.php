@@ -20,8 +20,7 @@ class RoomReservationController extends ReservationFormController
         $user = $request->user();
 
         return view('reservations.index', [
-            'canStartRequest' => $user->hasVerifiedEmail() && $user->hasConfirmedRequesterEligibility()
-                && $this->bookingMemberships($user)->exists(),
+            'canStartRequest' => $this->canStartRequest($user),
             'reservations' => DB::table('reservation_groups')->where('requester_id', $user->getRawOriginal('id'))
                 ->orderByDesc('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
         ]);
@@ -169,6 +168,7 @@ class RoomReservationController extends ReservationFormController
             'rooms' => DB::table('resources')->where('kind', 'room')->whereNull('retired_at')->orderBy('id')
                 ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
             'availability' => $result, 'failure' => $failure,
+            'canStartRequest' => $result !== null && $this->canStartRequest($request->user()),
         ]);
     }
 

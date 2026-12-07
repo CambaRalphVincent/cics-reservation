@@ -342,6 +342,8 @@ class EquipmentReservationTest extends TestCase
         $detail = $this->htmlXPath($this->get($href)->assertOk()->getContent());
         $this->assertSame('Synthetic camera pool', $detail->evaluate('normalize-space(//main//h1)'));
         $this->assertCount(1, $detail->query('//main//a[@href="'.$list.'"]'));
+        $requestButton = '//main//h1/../a[normalize-space(.)="Request this equipment" and contains(concat(" ", normalize-space(@class), " "), " availability-button ")]';
+        $this->assertSame(route('equipment-reservations.create', ['resource_id' => $f['pool']]), $detail->evaluate('string('.$requestButton.'/@href)'));
         $form = '//main//form[@action="'.route('availability.equipment').'" and translate(@method, "GET", "get")="get"]';
         $this->assertCount(1, $detail->query($form));
         $this->assertSame($f['pool'], $detail->evaluate('string('.$form.'//input[@name="resource_id"]/@value)'));
@@ -361,8 +363,36 @@ class EquipmentReservationTest extends TestCase
             parse_str(parse_url($url, PHP_URL_QUERY), $query);
             $this->assertEquals([...$checkedWindow, 'week' => $expectedWeek], $query);
         }
-        $requestUrl = route('equipment-reservations.create', $f['window']);
+        $requestUrl = $result->evaluate('string('.$requestButton.'/@href)');
+        $this->assertSame(route('equipment-reservations.create', $f['window']), $requestUrl);
         $this->assertCount(1, $result->query('//main//a[@href="'.$requestUrl.'"]'));
+        $requestForm = $this->htmlXPath($this->get($requestUrl)->assertOk()->getContent());
+        $this->assertSame($f['pool'], $requestForm->evaluate('string(//select[@name="resource_id"]/option[@selected]/@value)'));
+        foreach (['pickup_date', 'pickup_time', 'due_date', 'due_time'] as $field) {
+            $this->assertSame($f['window'][$field], $requestForm->evaluate('string(//input[@name="'.$field.'"]/@value)'));
+        }
+    }
+
+    public function test_availability_keeps_browsing_open_when_requester_eligibility_or_membership_is_missing(): void
+    {
+        $f = Equipment::make();
+        $pendingWithMembership = $f['requester']->forceFill([
+            'eligibility_state' => 'pending', 'eligibility_confirmed_by' => null, 'eligibility_confirmed_at' => null,
+        ]);
+        $pendingWithMembership->save();
+        $confirmedWithoutMembership = User::factory()->create([
+            'eligibility_state' => 'confirmed', 'eligibility_confirmed_by' => $f['reviewer']->id, 'eligibility_confirmed_at' => now(),
+        ]);
+
+        foreach ([$pendingWithMembership, $confirmedWithoutMembership] as $actor) {
+            $this->actingAs($actor)->get(route('availability.rooms', ['resource_id' => $f['room']]))->assertOk()
+                ->assertSeeText('Next week')->assertDontSee(route('reservations.create'));
+            $this->get(route('availability.equipment', ['resource_id' => $f['pool']]))->assertOk()
+                ->assertSeeText('Check available quantity')->assertDontSee(route('equipment-reservations.create'));
+            $this->get(route('availability.equipment', $f['window']))->assertOk()
+                ->assertSeeText('5 units available')->assertSeeText('10:15 AM')->assertSeeText('Equipment available this week')
+                ->assertDontSee(route('equipment-reservations.create'));
+        }
     }
 
     public function test_guests_and_other_requesters_cannot_obtain_private_equipment_details(): void
@@ -380,7 +410,7 @@ class EquipmentReservationTest extends TestCase
         DB::table('users')->where('id', $other->id)->update(['email_verified_at' => null]);
         $page = $this->actingAs($other->refresh())->get(route('availability.equipment', $f['window']))->assertOk()
             ->assertDontSee($result['public_reference'])->assertDontSee($f['requester']->email)->assertDontSee($f['equipment_input']['purpose']);
-        $page->assertSeeText('2 units available');
+        $page->assertSeeText('2 units available')->assertDontSee(route('equipment-reservations.create'));
         $this->assertEquals(2, $page->viewData('interval')['available_qty']);
         $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('verification.notice'));
         $this->assertHttpError(403, fn () => $this->service()->submit($other, $command));
@@ -570,6 +600,8 @@ class EquipmentReservationTest extends TestCase
     public function test_weekly_stock_summary_explains_quantities_and_retains_each_stock_period(array $segments, array $expectedSummary): void
     {
         $this->actingAs(User::factory()->make(['id' => 1]));
+        // Direct view rendering skips the HTTP kernel that normally binds the signed-in user.
+        request()->setUserResolver($this->app['auth']->userResolver());
         $startsAt = '2026-12-06 16:00:00'; // Monday midnight in Manila.
         $periods = [];
         foreach ($segments as [$endsAt, $quantity, $shortage]) {
@@ -578,7 +610,7 @@ class EquipmentReservationTest extends TestCase
         }
         $page = $this->view('equipment-reservations.availability', [
             'selectedResource' => (object) ['id' => 2, 'label' => 'Demo Laptops'],
-            'draft' => [], 'failure' => [], 'interval' => null,
+            'draft' => [], 'failure' => [], 'interval' => null, 'canStartRequest' => false,
             'week' => [
                 'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',
                 'intervals' => $periods, 'exceptions' => [],
