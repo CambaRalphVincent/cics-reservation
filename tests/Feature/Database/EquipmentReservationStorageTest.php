@@ -18,6 +18,27 @@ class EquipmentReservationStorageTest extends TestCase
 
     private const MIGRATION = 'database/migrations/2026_11_18_000000_create_equipment_custody_tables.php';
 
+    public function test_reference_tokens_support_group_lookup_and_reject_duplicate_hashes_and_cross_group_occurrences(): void
+    {
+        $fixture = Equipment::make();
+        [$group, $occurrence] = $this->approvedBooking($fixture);
+        [$otherGroup] = $this->approvedBooking($fixture);
+        $groupToken = [
+            'group_id' => $group, 'occurrence_id' => null, 'token_hash' => hash('sha256', 'synthetic group token'),
+            'expires_at' => '2026-12-06 12:00:00.000000',
+        ];
+        $occurrenceToken = [...$groupToken, 'occurrence_id' => $occurrence, 'token_hash' => hash('sha256', 'synthetic occurrence token')];
+
+        DB::table('reference_tokens')->insert($groupToken);
+        $this->assertIntegrityRejected(fn () => DB::table('reference_tokens')->insert([...$groupToken, 'group_id' => $otherGroup]));
+        $this->assertIntegrityRejected(fn () => DB::table('reference_tokens')->insert([...$occurrenceToken, 'group_id' => $otherGroup]));
+        DB::table('reference_tokens')->insert($occurrenceToken);
+
+        DB::table('reference_tokens')->where('token_hash', $groupToken['token_hash'])->update(['revoked_at' => '2026-12-05 12:00:00.000000']);
+        $this->assertNotNull(DB::table('reference_tokens')->where('token_hash', $groupToken['token_hash'])->sole()->revoked_at);
+        $this->assertDatabaseHas('reference_tokens', [...$occurrenceToken, 'revoked_at' => null]);
+    }
+
     public function test_one_positive_release_per_occurrence_with_an_identified_closer_and_protected_occurrence(): void
     {
         $f = Equipment::make();

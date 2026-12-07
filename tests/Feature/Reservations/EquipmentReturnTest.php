@@ -108,6 +108,71 @@ class EquipmentReturnTest extends TestCase
         $this->assertDatabaseCount('custody_receipts', 0);
     }
 
+    public function test_qr_lookup_finds_only_the_targeted_outstanding_occurrence_and_honors_revocation(): void
+    {
+        $f = Equipment::releasedForReturn();
+        $sibling = DB::table('reservation_occurrences')->insertGetId([
+            'group_id' => $f['group'], 'sequence' => 2, 'state' => 'approved',
+            'starts_at' => '2026-12-04 02:15:00', 'ends_at' => '2026-12-04 03:15:00',
+        ]);
+        DB::table('equipment_loans')->insert([
+            'occurrence_id' => $sibling, 'released_by' => $f['custodian']->id, 'released_qty' => 3,
+            'released_at' => '2026-12-04 02:15:00', 'due_at' => '2026-12-04 03:15:00',
+        ]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 10:35', 'Asia/Manila'));
+        $token = bin2hex(random_bytes(32));
+        $hash = hash('sha256', $token);
+        DB::table('reference_tokens')->insert([
+            'group_id' => $f['group'], 'occurrence_id' => $sibling, 'token_hash' => $hash, 'expires_at' => '2026-12-05 00:00:00.000000',
+        ]);
+        $scan = route('staff.equipment-returns.scan');
+        $show = route('staff.equipment-returns.show', $sibling);
+        $other = route('staff.equipment-returns.show', $f['occurrence']);
+        $before = Bookings::state();
+
+        $queue = route('staff.equipment-returns.index');
+        $this->actingAs($f['receiver'])->get($queue)->assertOk()->assertSeeInOrder([
+            '<form method="get" action="'.$queue.'"', 'name="reference"', '</form>',
+            '<form method="post" action="'.$scan.'"', 'name="_token"', 'name="lookup_token"', 'data-camera-start', 'data-camera-stop', '</form>',
+        ], false);
+        $this->post($scan, ['lookup_token' => $token])->assertOk()
+            ->assertSee($show)->assertDontSee('href="'.$other.'"', false)->assertDontSee($token);
+        DB::table('reference_tokens')->where('token_hash', $hash)->update(['revoked_at' => '2026-12-04 02:35:00.000000']);
+        $this->post($scan, ['lookup_token' => $token])->assertOk()->assertSeeText('No matching outstanding return.')
+            ->assertDontSee($show)->assertDontSee($other)->assertDontSee($token);
+        $this->get(route('staff.equipment-returns.index', ['reference' => $f['reference']]))->assertOk()->assertSee($show)->assertSee($other);
+
+        $this->assertSame($before, Bookings::state());
+        $this->assertDatabaseCount('equipment_loans', 2);
+        $this->assertDatabaseCount('custody_receipts', 0);
+    }
+
+    public function test_qr_lookup_keeps_out_of_pool_and_self_borrowed_returns_private(): void
+    {
+        $f = Equipment::releasedForReturn();
+        $token = bin2hex(random_bytes(32));
+        DB::table('reference_tokens')->insert([
+            'group_id' => $f['group'], 'token_hash' => hash('sha256', $token), 'expires_at' => '2026-11-28 00:00:00.000000',
+        ]);
+        $scan = route('staff.equipment-returns.scan');
+        $show = route('staff.equipment-returns.show', $f['occurrence']);
+        $input = ['lookup_token' => $token];
+        $this->post($scan, $input)->assertRedirect(route('login'));
+        $this->actingAs($f['custodian'])->post($scan, $input)->assertForbidden();
+
+        $otherPool = (string) DB::table('resources')->insertGetId(['kind' => 'equipment', 'label' => 'Other return desk',
+            'total_qty' => 3, 'unavailable_on_hand' => 0]);
+        $abilities = ['reservation.view-assigned', 'equipment.receive-assigned'];
+        Assignments::assign($f['custodian'], $otherPool, $abilities);
+        Assignments::assign($f['requester'], $f['pool'], $abilities);
+        foreach ([$f['custodian'], $f['requester']] as $staff) {
+            $this->actingAs($staff)->post($scan, $input)->assertOk()->assertSeeText('No matching outstanding return.')
+                ->assertDontSee($show)->assertDontSee($f['reference'])->assertDontSee($token);
+        }
+        $this->actingAs($f['receiver'])->post($scan, $input)->assertOk()->assertSee($show)->assertDontSee($token);
+        $this->assertDatabaseCount('custody_receipts', 0);
+    }
+
     #[DataProvider('singleFullReturns')]
     public function test_one_receipt_can_cover_the_entire_loan_without_implicitly_closing_it(int $good, int $damaged): void
     {

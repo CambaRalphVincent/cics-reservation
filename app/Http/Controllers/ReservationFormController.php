@@ -3,6 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Services\EquipmentMissingBalance;
+use App\Services\RoomBookingPolicy;
+use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Cursor;
@@ -20,9 +24,16 @@ abstract class ReservationFormController extends Controller
             ->selectSub(EquipmentMissingBalance::missingForLoan(), 'missing_qty');
     }
 
-    /** Filter an already scoped reservation group query. Null means the full queue was requested. */
-    protected function filterByPublicReference(Request $request, Builder $query): ?string
+    /** Return the text for the reference field, or null when showing the full queue. */
+    protected function filterByCustodyReference(Request $request, Builder $query): ?string
     {
+        if ($request->isMethod('post')) {
+            $this->filterByScannedToken($query, $request->post('lookup_token'));
+
+            // Keep the raw token out of the rendered form and pagination links.
+            return '';
+        }
+
         if (! $request->query->has('reference')) {
             return null;
         }
@@ -38,6 +49,34 @@ abstract class ReservationFormController extends Controller
         $query->where('g.public_reference', $reference);
 
         return $reference;
+    }
+
+    protected function custodyQueuePage(Request $request, Builder $query, ?string $reference): CursorPaginator|Paginator
+    {
+        $query->orderBy('id');
+        if ($request->isMethod('post')) {
+            // A scan selects at most one group (eight occurrences), so every match fits on the first page.
+            return $query->simplePaginate(20, page: 1);
+        }
+
+        return $query->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->appends(['reference' => $reference]);
+    }
+
+    private function filterByScannedToken(Builder $query, mixed $token): void
+    {
+        if (! is_string($token) || preg_match('/\A[0-9a-f]{64}\z/', $token) !== 1) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereExists(DB::table('reference_tokens as token')
+            ->selectRaw('1')
+            ->where('token.token_hash', hash('sha256', $token))
+            ->whereNull('token.revoked_at')
+            ->where('token.expires_at', '>', RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')))
+            ->whereColumn('token.group_id', 'g.id')
+            ->where(fn (Builder $scope) => $scope->whereNull('token.occurrence_id')->orWhereColumn('token.occurrence_id', 'o.id')));
     }
 
     protected function choices(Request $request, string $kind): array

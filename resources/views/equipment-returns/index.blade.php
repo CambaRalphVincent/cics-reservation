@@ -14,6 +14,17 @@
             </div>
         </form>
 
+        <form method="post" action="{{ route('staff.equipment-returns.scan') }}" data-equipment-qr-lookup hidden class="space-y-2">
+            @csrf
+            <input type="hidden" name="lookup_token" value="" autocomplete="off">
+            <div class="flex flex-wrap items-center gap-3">
+                <x-secondary-button type="button" data-camera-start aria-controls="equipment-qr-preview">{{ __('Start camera') }}</x-secondary-button>
+                <x-secondary-button type="button" data-camera-stop aria-controls="equipment-qr-preview" disabled>{{ __('Stop camera') }}</x-secondary-button>
+            </div>
+            <p role="status" class="text-sm text-gray-700">{{ __('Use the camera to scan the reservation QR code.') }}</p>
+            <div id="equipment-qr-preview" data-camera-preview class="w-full max-w-sm overflow-hidden rounded"></div>
+        </form>
+
         <ul class="divide-y">
             @forelse ($records as $record)
                 <li class="py-4 space-y-1">

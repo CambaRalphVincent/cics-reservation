@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Endroid\QrCode\ErrorCorrectionLevel;
+use Endroid\QrCode\QrCode;
+use Endroid\QrCode\Writer\SvgWriter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -87,6 +90,38 @@ class EquipmentReservationService
     public function submit(User $actor, array $input): array
     {
         return $this->request($actor, $this->validateInput($input, true, true), true);
+    }
+
+    public function issueLetterQr(User $actor, string $groupId, mixed $expectedId): array
+    {
+        abort_unless($actor->hasVerifiedEmail(), 403);
+
+        return DB::transaction(function () use ($actor, $groupId, $expectedId): array {
+            $group = DB::table('reservation_groups')->where('id', $groupId)->where('requester_id', $actor->getKey())
+                ->whereIn('resource_id', DB::table('resources')->select('id')->where('kind', 'equipment'))
+                ->lockForUpdate()->first(['id', 'decision_state', 'fixed_expiry']);
+            abort_unless($group !== null && (string) $group->id === $groupId, 404);
+            $now = CarbonImmutable::now('UTC');
+            $lastReturn = DB::table('reservation_occurrences')->where('group_id', $groupId)
+                ->whereIn('state', ['pending', 'approved'])->max('ends_at');
+            $expiresAt = EquipmentBookingPolicy::letterQrExpiry($group, $lastReturn, $now);
+            abort_if($expiresAt === null, 409, 'This letter can no longer issue a QR code. Use the printed reservation reference.');
+
+            // Serialize replacements on the group, including the first issue when there is no token row yet.
+            $tokens = DB::table('reference_tokens')->where('group_id', $groupId)->whereNull('occurrence_id');
+            $latest = (clone $tokens)->orderByDesc('id')->lockForUpdate()->value('id');
+            abort_unless($expectedId === (string) ($latest ?? 0), 409, 'The QR code has changed. Reopen the letter before replacing it.');
+
+            $secret = bin2hex(random_bytes(32));
+            $code = new QrCode(data: $secret, errorCorrectionLevel: ErrorCorrectionLevel::Medium, size: 256, margin: 40);
+            $image = (new SvgWriter)->write($code)->getDataUri();
+            $tokens->whereNull('revoked_at')->update(['revoked_at' => RoomBookingPolicy::stamp($now)]);
+            DB::table('reference_tokens')->insert([
+                'group_id' => $groupId, 'token_hash' => hash('sha256', $secret), 'expires_at' => RoomBookingPolicy::stamp($expiresAt),
+            ]);
+
+            return ['qrImage' => $image, 'qrExpiresAt' => $expiresAt];
+        }, 3);
     }
 
     public function decide(User $actor, string $groupId, array $input): array

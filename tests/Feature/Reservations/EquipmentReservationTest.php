@@ -6,6 +6,8 @@ use App\Services\EquipmentReservationService;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Closure;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -86,6 +88,115 @@ class EquipmentReservationTest extends TestCase
         $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])
             ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertSeeTextInOrder(['Loan status', 'Not checked out']);
         $this->get(route('reservations.letter', $group->id))->assertOk()->assertSee('Synthetic camera pool')->assertSee('Synthetic Adviser');
+    }
+
+    public function test_qr_letter_issuance_renders_an_svg_once_and_rejects_a_stale_repeat(): void
+    {
+        $f = Equipment::pendingDecision();
+        $letter = route('reservations.letter', $f['group']);
+        $issue = route('reservations.letter-qr', $f['group']);
+        $before = Rooms::state();
+
+        $page = $this->actingAs($f['requester'])->get($letter)->assertOk()->assertSee($issue)->assertSeeText($f['reference'])
+            ->assertDontSee('data:image/svg+xml;base64,', false);
+        $this->assertSame('0', $this->qrLetterVersion($page->getContent()));
+        $this->assertDatabaseCount('reference_tokens', 0);
+
+        $issued = $this->post($issue, ['expected_qr_id' => '0'])->assertOk()->assertViewIs('reservations.letter')->assertSeeText($f['reference']);
+        $this->assertTrue($issued->headers->hasCacheControlDirective('private'));
+        $this->assertTrue($issued->headers->hasCacheControlDirective('no-store'));
+        $image = $issued->viewData('qrImage');
+        $prefix = 'data:image/svg+xml;base64,';
+        $this->assertIsString($image);
+        $this->assertStringStartsWith($prefix, $image);
+        $issued->assertSee($image, false);
+        $svg = base64_decode(substr($image, strlen($prefix)), true);
+        $this->assertIsString($svg);
+        $xml = new DOMDocument;
+        $this->assertTrue($xml->loadXML($svg, LIBXML_NONET));
+        $this->assertSame('svg', $xml->documentElement->localName);
+        $this->assertSame('http://www.w3.org/2000/svg', $xml->documentElement->namespaceURI);
+        $this->assertGreaterThan(0, $xml->getElementsByTagName('path')->length + $xml->getElementsByTagName('use')->length);
+
+        $token = DB::table('reference_tokens')->sole();
+        $this->assertEquals($f['group'], $token->group_id);
+        $this->assertNull($token->occurrence_id);
+        $this->assertNull($token->revoked_at);
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $token->token_hash);
+        $this->assertSame('2026-12-04 03:15:00', substr($token->expires_at, 0, 19));
+        $issued->assertDontSee($token->token_hash);
+        $this->assertDoesNotMatchRegularExpression('/\b[0-9a-f]{64}\b/', strip_tags($issued->getContent()));
+
+        $this->post($issue, ['expected_qr_id' => '0'])->assertConflict();
+        $page = $this->get($letter)->assertOk()->assertSeeText($f['reference'])->assertDontSee('data:image/svg+xml;base64,', false);
+        $this->assertSame((string) $token->id, $this->qrLetterVersion($page->getContent()));
+        $this->assertEquals($token, DB::table('reference_tokens')->sole());
+        $this->assertSame($before, Rooms::state());
+    }
+
+    public function test_qr_letter_replacement_revokes_only_group_tokens_and_preserves_manual_lookup(): void
+    {
+        $f = Equipment::approvedForRelease();
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 10:15', 'Asia/Manila'));
+        $old = str_repeat('ab12', 16);
+        $child = str_repeat('cd34', 16);
+        $token = ['group_id' => $f['group'], 'expires_at' => '2026-12-04 03:15:00'];
+        $oldId = DB::table('reference_tokens')->insertGetId([...$token, 'token_hash' => hash('sha256', $old)]);
+        DB::table('reference_tokens')->insert([...$token, 'occurrence_id' => $f['occurrence'], 'token_hash' => hash('sha256', $child)]);
+        $scan = route('staff.equipment-releases.scan');
+        $show = route('staff.equipment-releases.show', $f['occurrence']);
+        $this->actingAs($f['custodian'])->post($scan, ['lookup_token' => $old])->assertOk()->assertSee($show);
+
+        $letter = $this->actingAs($f['requester'])->get(route('reservations.letter', $f['group']))->assertOk();
+        $version = $this->qrLetterVersion($letter->getContent());
+        $this->assertSame((string) $oldId, $version);
+        $this->post(route('reservations.letter-qr', $f['group']), ['expected_qr_id' => $version])
+            ->assertOk()->assertSeeText($f['reference']);
+        $this->assertNotNull(DB::table('reference_tokens')->where('id', $oldId)->sole()->revoked_at);
+        $this->assertDatabaseCount('reference_tokens', 3);
+        $active = DB::table('reference_tokens')->whereNull('occurrence_id')->whereNull('revoked_at')->sole();
+        $this->assertNotSame(hash('sha256', $old), $active->token_hash);
+        $this->actingAs($f['custodian'])->post($scan, ['lookup_token' => $old])
+            ->assertOk()->assertSeeText('No matching assigned pickup.')->assertDontSee($show);
+        $this->post($scan, ['lookup_token' => $child])->assertOk()->assertSee($show);
+        $this->get(route('staff.equipment-releases.index', ['reference' => $f['reference']]))->assertOk()->assertSee($show);
+        $this->assertDatabaseCount('equipment_loans', 0);
+    }
+
+    public function test_qr_letter_issuance_requires_the_verified_equipment_owner(): void
+    {
+        $f = Equipment::pendingDecision();
+        [$roomGroup] = Rooms::storedGroup($f);
+        $issue = route('reservations.letter-qr', $f['group']);
+        $form = ['expected_qr_id' => '0'];
+        $this->post($issue, $form)->assertRedirect(route('login'));
+        $this->actingAs($f['reviewer'])->post($issue, $form)->assertNotFound();
+        $this->actingAs($f['requester'])->post(route('reservations.letter-qr', $roomGroup), $form)->assertNotFound();
+        $this->get(route('reservations.letter', $roomGroup))->assertOk()->assertDontSee('name="expected_qr_id"', false);
+
+        DB::table('users')->where('id', $f['requester']->id)->update(['email_verified_at' => null]);
+        $this->actingAs($f['requester']->refresh())->post($issue, $form)->assertRedirect(route('verification.notice'));
+        $this->get(route('reservations.letter', $f['group']))->assertOk()->assertSeeText($f['reference'])->assertDontSee($issue);
+        $this->assertDatabaseCount('reference_tokens', 0);
+    }
+
+    public function test_qr_letter_cutoff_uses_the_latest_scheduled_end_and_keeps_the_printable_reference(): void
+    {
+        $f = Equipment::approvedForRelease();
+        DB::table('reservation_occurrences')->insert([
+            'group_id' => $f['group'], 'sequence' => 2, 'state' => 'approved',
+            'starts_at' => '2026-12-04 02:15:00', 'ends_at' => '2026-12-04 03:15:00',
+        ]);
+        $letter = route('reservations.letter', $f['group']);
+        $issue = route('reservations.letter-qr', $f['group']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-11 03:14:59', 'UTC'));
+        $this->actingAs($f['requester'])->post($issue, ['expected_qr_id' => '0'])->assertOk();
+        $token = DB::table('reference_tokens')->sole();
+        $this->assertSame('2026-12-11 03:15:00', substr($token->expires_at, 0, 19));
+        $this->travelTo(CarbonImmutable::parse('2026-12-11 03:15:00', 'UTC'));
+        $this->post($issue, ['expected_qr_id' => (string) $token->id])->assertConflict();
+        $this->get($letter)->assertOk()->assertSeeText($f['reference'])->assertDontSee($issue);
+        $this->assertEquals($token, DB::table('reference_tokens')->sole());
     }
 
     public function test_guests_and_other_requesters_cannot_obtain_private_equipment_details(): void
@@ -349,6 +460,16 @@ class EquipmentReservationTest extends TestCase
         $this->get(route('staff.room-decisions.show', $saved['group_id']))->assertNotFound();
         $this->post(route('staff.room-decisions.update', $saved['group_id']), RoomDecisionFixtures::command())->assertNotFound();
         $this->assertSame($before, Rooms::state());
+    }
+
+    private function qrLetterVersion(string $html): string
+    {
+        $document = new DOMDocument;
+        $this->assertTrue($document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+        $fields = (new DOMXPath($document))->query('//form//input[@name="expected_qr_id"]');
+        $this->assertCount(1, $fields);
+
+        return $fields->item(0)->getAttribute('value');
     }
 
     private function service(): EquipmentReservationService

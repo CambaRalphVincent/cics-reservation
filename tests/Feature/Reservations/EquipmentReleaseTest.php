@@ -95,6 +95,49 @@ class EquipmentReleaseTest extends TestCase
         $this->assertDatabaseCount('equipment_loans', 0);
     }
 
+    public function test_qr_lookup_finds_an_assigned_pickup_until_its_group_token_expires(): void
+    {
+        $f = Equipment::approvedForRelease();
+        $this->atPickup('10:15:00');
+        $token = str_repeat('ab12', 16);
+        DB::table('reference_tokens')->insert([
+            'group_id' => $f['group'], 'token_hash' => hash('sha256', $token), 'expires_at' => '2026-11-27 02:15:01.000000',
+        ]);
+        $scan = route('staff.equipment-releases.scan');
+        $show = route('staff.equipment-releases.show', $f['occurrence']);
+        $before = Bookings::state();
+
+        $this->post($scan, ['lookup_token' => $token])->assertRedirect(route('login'));
+        $this->actingAs($f['reviewer'])->post($scan, ['lookup_token' => $token])->assertForbidden();
+        $queue = route('staff.equipment-releases.index');
+        $this->actingAs($f['custodian'])->get($queue)->assertOk()->assertSeeInOrder([
+            '<form method="get" action="'.$queue.'"', 'name="reference"', '</form>',
+            '<form method="post" action="'.$scan.'"', 'name="_token"', 'name="lookup_token"', 'data-camera-start', 'data-camera-stop', '</form>',
+        ], false);
+        Assignments::assign($f['custodian'], $f['pool'], ['equipment.no-show-assigned']);
+        $this->get(route('staff.equipment-no-shows.index'))->assertOk()->assertDontSee($scan)
+            ->assertDontSee('name="lookup_token"', false)->assertDontSee('data-camera-start')->assertDontSee('data-camera-stop');
+
+        $response = $this->post($scan, ['lookup_token' => $token]);
+        $response->assertOk()->assertSee($show)->assertSeeText($f['reference'])->assertDontSee($token);
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+
+        foreach ([[], ['lookup_token' => [$token]], ['lookup_token' => strtoupper($token)], ['lookup_token' => hash('sha256', $token)]] as $input) {
+            $this->post($scan, $input)->assertOk()->assertSeeText('No matching assigned pickup.')->assertDontSee($show);
+        }
+        $this->post($scan.'?lookup_token='.$token)->assertOk()
+            ->assertSeeText('No matching assigned pickup.')->assertDontSee($show)->assertDontSee($token);
+
+        $this->atPickup('10:15:01');
+        $this->post($scan, ['lookup_token' => $token])->assertOk()
+            ->assertSeeText('No matching assigned pickup.')->assertDontSee($show)->assertDontSee($token);
+        $this->get(route('staff.equipment-releases.index', ['reference' => $f['reference']]))->assertOk()->assertSee($show);
+
+        $this->assertSame($before, Bookings::state());
+        $this->assertDatabaseCount('equipment_loans', 0);
+        $this->assertDatabaseHas('reference_tokens', ['token_hash' => hash('sha256', $token), 'revoked_at' => null]);
+    }
+
     public function test_retries_remain_actor_bound_and_only_the_first_release_writes_business_history(): void
     {
         $f = Equipment::approvedForRelease();
