@@ -7,6 +7,7 @@ use App\Services\AffiliationAccess;
 use App\Services\AffiliationService;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 class AffiliationCatalogRequest extends FormRequest
 {
@@ -34,8 +35,10 @@ class AffiliationCatalogRequest extends FormRequest
 
     protected function getRedirectUrl(): string
     {
+        $listQuery = Arr::only($this->query(), ['state', 'q', 'cursor']);
+
         return $this->routeIs('affiliations.store')
-            ? route('affiliations.create')
-            : route('affiliations.show', ['affiliation' => $this->route('affiliation')]);
+            ? route('affiliations.create', $listQuery)
+            : route('affiliations.show', ['affiliation' => $this->route('affiliation'), ...$listQuery]);
     }
 }

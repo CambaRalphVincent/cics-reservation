@@ -29,6 +29,62 @@ class RoomReservationDecisionTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-16 08:00:00', 'UTC'));
     }
 
+    public function test_room_queue_search_matches_full_references_and_literal_saved_names_within_scope(): void
+    {
+        $f = Bookings::make();
+        Decisions::assign($f['reviewer'], $f['room']);
+        $f['requester']->update(['name' => 'Morgan Ruiz']);
+        $catalog = DB::table('resources')->where('id', $f['room']);
+        $catalog->update(['label' => 'Optics! 100%_Lab']);
+        $reference = (string) Str::uuid();
+        [$group] = Bookings::storedGroup($f, ['public_reference' => $reference]);
+
+        $unassigned = DB::table('resources')->insertGetId(['kind' => 'room', 'label' => 'Optics! 100%_Lab Annex']);
+        Bookings::storedGroup($f, ['resource_id' => $unassigned]);
+        $catalog->update(['label' => 'Renamed classroom']);
+        $f['requester']->update(['name' => 'Renamed requester']);
+        Bookings::storedGroup($f);
+
+        $this->actingAs($f['reviewer']);
+        foreach ([$reference, 'pTiCs', 'gAn rU', '%', '_', '!'] as $search) {
+            $this->get(route('staff.room-decisions.index', ['q' => $search]))->assertOk()
+                ->assertSee(route('staff.room-decisions.show', $group))
+                ->assertViewHas('requests', fn ($rows) => $rows->pluck('public_reference')->all() === [$reference]);
+        }
+        $this->get(route('staff.room-decisions.index', ['q' => substr($reference, 0, 16)]))->assertOk()
+            ->assertViewHas('requests', fn ($rows) => $rows->isEmpty());
+        $this->get(route('staff.room-decisions.index', ['q' => str_repeat('x', 255)]))->assertOk();
+        foreach ([['invalid'], str_repeat('x', 256)] as $search) {
+            $this->get(route('staff.room-decisions.index', ['q' => $search]))->assertStatus(422);
+        }
+    }
+
+    public function test_room_queue_search_respects_effective_expiry_and_lists_each_manila_occurrence(): void
+    {
+        $f = Bookings::make();
+        Decisions::assign($f['reviewer'], $f['room']);
+        $expired = (string) Str::uuid();
+        [$group] = Bookings::storedGroup($f, ['public_reference' => $expired]);
+        DB::table('reservation_occurrences')->insert([
+            'group_id' => $group, 'sequence' => 2, 'state' => 'pending',
+            'starts_at' => '2026-11-23 15:00:00', 'ends_at' => '2026-11-23 17:00:00',
+        ]);
+        $pending = (string) Str::uuid();
+        Bookings::storedGroup($f, ['public_reference' => $pending, 'fixed_expiry' => '2026-11-20 01:01:00']);
+        $this->travelTo(CarbonImmutable::parse('2026-11-20 01:00:00', 'UTC'));
+        $this->actingAs($f['reviewer']);
+
+        $this->get(route('staff.room-decisions.index'))->assertOk()->assertSeeText($pending)->assertDontSeeText($expired);
+        $this->get(route('staff.room-decisions.index', ['state' => 'expired', 'q' => 'sYnThEtIC rOoM']))->assertOk()
+            ->assertSeeText($expired)->assertDontSeeText($pending);
+        $all = $this->get(route('staff.room-decisions.index', ['state' => 'all', 'q' => 'sYnThEtIC rOoM']))->assertOk()
+            ->assertSeeText($expired)->assertSeeText($pending);
+        $all->assertSeeInOrder([
+            'datetime="2026-11-20T09:00:00+08:00"', 'datetime="2026-11-20T10:00:00+08:00"',
+            'datetime="2026-11-23T23:00:00+08:00"', 'datetime="2026-11-24T01:00:00+08:00"',
+        ], false);
+    }
+
     public function test_approval_preserves_the_same_claims_and_owner_rights_after_filing_closes(): void
     {
         $f = Decisions::pending();

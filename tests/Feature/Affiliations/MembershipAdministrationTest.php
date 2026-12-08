@@ -108,6 +108,7 @@ test('administrative titles adjacent permissions and blanket gates do not author
     foreach (['memberships.index', 'memberships.create'] as $route) {
         $this->get(route($route))->assertForbidden()->assertDontSee($target->email);
     }
+    $this->get(route('memberships.index', ['q' => $target->name]))->assertForbidden()->assertDontSee($target->email);
     $this->get(route('memberships.create', ['account_search' => 'private-membership']))->assertForbidden()->assertDontSee($target->email);
     foreach ([$id, '999999999'] as $candidate) {
         $this->get(route('memberships.show', $candidate))->assertForbidden()->assertDontSee($target->email);
@@ -576,6 +577,100 @@ test('adding a membership keeps duplicate names distinct through account selecti
     $this->assertDatabaseCount('user_affiliations', 0);
 });
 
+test('membership list search matches literal account and affiliation names within each status', function () {
+    $actor = c01MembershipActor();
+    $target = User::factory()->create(['name' => 'Demo 50% Officer!']);
+    $club = c01MembershipAffiliation(['name' => 'Media_Circle']);
+    $other = User::factory()->create(['name' => 'Demo 500 Officer']);
+    $otherClub = c01MembershipAffiliation(['name' => 'MediaXCircle']);
+    $confirmed = ['confirmed_by' => $actor->id, 'confirmed_at' => '2026-11-13 08:00:00'];
+    $withdrawnId = c01MembershipFixture($target, $club, [...$confirmed, 'withdrawn_at' => '2026-11-14 08:00:00']);
+    $pendingId = c01MembershipFixture($target, $club);
+    $confirmedId = c01MembershipFixture($other, $club, $confirmed);
+    c01MembershipFixture($other, $otherClub);
+
+    $this->actingAs($actor);
+    foreach (['mO 50%', 'FiCeR!', 'eDiA_cI'] as $q) {
+        $this->get(route('memberships.index', ['q' => $q]))->assertOk()->assertSeeText($target->email)
+            ->assertViewHas('memberships', fn ($rows) => $rows->count() === 1 && (string) $rows->first()->id === $pendingId);
+    }
+    foreach (['confirmed' => $confirmedId, 'withdrawn' => $withdrawnId] as $state => $id) {
+        $this->get(route('memberships.index', ['state' => $state, 'q' => 'eDiA_cI']))->assertOk()
+            ->assertViewHas('memberships', fn ($rows) => $rows->count() === 1 && (string) $rows->first()->id === $id);
+    }
+    $this->get(route('memberships.index', ['q' => str_repeat('z', 255)]))->assertOk()
+        ->assertViewHas('memberships', fn ($rows) => $rows->isEmpty());
+});
+
+test('membership list search returns to the filtered page independently of the history cursor', function () {
+    $actor = c01MembershipActor();
+    $club = c01MembershipAffiliation(['name' => 'Outreach Team']);
+    $confirmed = ['confirmed_by' => $actor->id, 'confirmed_at' => '2026-11-13 08:00:00'];
+    for ($i = 0; $i < 20; $i++) {
+        c01MembershipFixture(User::factory()->create(), $club, $confirmed);
+    }
+    $target = User::factory()->create(['name' => 'Outreach Coordinator']);
+    $lab = c01MembershipAffiliation(['name' => 'Media Lab']);
+    for ($i = 0; $i < 20; $i++) {
+        c01MembershipFixture($target, $lab, ['withdrawn_at' => '2026-11-12 08:00:00']);
+    }
+    $id = c01MembershipFixture($target, $lab, $confirmed);
+    c01MembershipFixture(User::factory()->create(['name' => 'Other member']), $lab, $confirmed);
+    $filters = ['state' => 'confirmed', 'q' => 'uTrEaCh'];
+
+    $first = $this->actingAs($actor)->get(route('memberships.index', $filters))->assertOk()->assertDontSeeText($target->email);
+    $next = $first->viewData('memberships')->nextPageUrl();
+    $this->assertNotNull($next);
+    $first->assertSee($next);
+    $second = $this->get($next)->assertOk()->assertSeeText($target->email)
+        ->assertViewHas('memberships', fn ($rows) => $rows->count() === 1 && (string) $rows->first()->id === $id);
+    $listCursor = $first->viewData('memberships')->nextCursor()->encode();
+    $formContext = ['list_state' => 'confirmed', 'q' => $filters['q'], 'list_cursor' => $listCursor];
+
+    $attribute = function ($page, string $path): string {
+        $document = new DOMDocument;
+        $this->assertTrue($document->loadHTML($page->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+        $url = (new DOMXPath($document))->evaluate('string('.$path.')');
+        $this->assertNotSame('', $url);
+
+        return $url;
+    };
+    $assertUrl = function (string $url, string $route, array $expected) {
+        $this->assertSame($route, strtok($url, '?'));
+        parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $params);
+        $this->assertEquals($expected, $params);
+    };
+    $assertUrl($next, route('memberships.index'), [...$filters, 'cursor' => $listCursor]);
+    $detailRoute = route('memberships.show', $id);
+    $show = $attribute($second, '//main//a[starts-with(@href, "'.$detailRoute.'?")]/@href');
+    $assertUrl($show, $detailRoute, $formContext);
+    $detail = $this->get($show)->assertOk();
+    $history = $detail->viewData('history');
+    $historyNext = $history->nextPageUrl();
+    $this->assertNotNull($historyNext);
+    $detail->assertSee($historyNext);
+    $historyCursor = $history->nextCursor()->encode();
+    $this->assertNotSame($listCursor, $historyCursor);
+    $assertUrl($historyNext, $detailRoute, [...$formContext, 'cursor' => $historyCursor]);
+    $historyPage = $this->get($historyNext)->assertOk()
+        ->assertViewHas('history', fn ($rows) => $rows->count() === 1 && (string) $rows->first()->id === $id);
+
+    $createRoute = route('memberships.create');
+    $create = $attribute($second, '//main//a[starts-with(@href, "'.$createRoute.'?")]/@href');
+    $assertUrl($create, $createRoute, $formContext);
+    foreach ([$historyPage, $this->get($create)->assertOk()] as $form) {
+        $back = $attribute($form, '//main//a[starts-with(@href, "'.route('memberships.index').'?")]/@href');
+        $assertUrl($back, route('memberships.index'), [...$filters, 'cursor' => $listCursor]);
+        $this->get($back)->assertOk()->assertSeeText($target->email);
+    }
+
+    $action = $attribute($detail, '//main//form[@method="post"]/@action');
+    $assertUrl($action, route('memberships.update', $id), $formContext);
+    $saved = $this->post($action, c01MembershipInput($target, $lab, ['action' => 'withdraw']))
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $assertUrl($saved->headers->get('Location'), $detailRoute, $formContext);
+});
+
 test('membership account search finds users beyond the first page and preserves the selected affiliation', function () {
     $actor = c01MembershipActor();
     $affiliation = c01MembershipAffiliation(['name' => 'Demo Robotics Club']);
@@ -693,6 +788,7 @@ test('membership query boundaries reject unsupported states and array selectors 
         $this->get(route('memberships.create', [$field => ['1']]))->assertUnprocessable();
     }
     foreach ([['invalid'], str_repeat('z', 256)] as $search) {
+        $this->get(route('memberships.index', ['q' => $search]))->assertUnprocessable();
         $this->get(route('memberships.create', ['account_search' => $search]))->assertUnprocessable();
     }
     $this->get(route('memberships.index', ['cursor' => ['invalid']]))->assertUnprocessable();

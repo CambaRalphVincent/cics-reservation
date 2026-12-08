@@ -85,7 +85,7 @@ class EquipmentReservationTest extends TestCase
         $dashboard = route('dashboard');
         $requesterPage = $this->actingAs($f['requester'])->get($dashboard)->assertOk()
             ->assertSeeText('Your reservations')->assertSeeText('No upcoming reservations')
-            ->assertDontSeeText('Needs attention')->assertDontSeeText('Request review')
+            ->assertDontSeeText('Needs attention')->assertDontSeeText('Requests to review')->assertDontSeeText('Request review')
             ->assertDontSeeText('Pickups and returns')->assertDontSeeText('Administration');
         $requesterDom = $this->htmlXPath($requesterPage->getContent());
         foreach (['availability.rooms', 'availability.equipment', 'reservations.index'] as $route) {
@@ -93,10 +93,12 @@ class EquipmentReservationTest extends TestCase
         }
         $this->assertCount(0, $requesterDom->query('//main//a[@href="'.route('reservations.index').'"]'));
 
+        $this->actingAs($f['reviewer']->fresh())->get($dashboard)->assertOk()
+            ->assertSeeText('Personal booking access')->assertSeeText('No upcoming reservations')->assertSeeText('My reservations');
         RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
         $staff = $f['reviewer']->fresh();
         $this->actingAs($staff)->get($dashboard)->assertOk()
-            ->assertSeeText('All caught up')->assertSeeText('Your reservations')->assertDontSeeText('Personal booking access')
+            ->assertSeeText('No requests awaiting review.')->assertDontSeeText('Your reservations')->assertDontSeeText('Personal booking access')
             ->assertSee(route('staff.room-decisions.index'))->assertDontSeeText('Pickups and returns')
             ->assertDontSee(route('staff.equipment-returns.index'));
         $this->assertSame('pending', $staff->fresh()->eligibility_state);
@@ -104,16 +106,53 @@ class EquipmentReservationTest extends TestCase
         $staffNav = $this->htmlXPath($availability->getContent());
         $this->assertGreaterThan(0, $staffNav->query('//nav//a[@href="'.route('staff.room-decisions.index').'"]')->length);
         $this->assertCount(0, $staffNav->query('//nav//a[@href="'.route('staff.equipment-decisions.index').'"]'));
+        $this->assertCount(0, $staffNav->query('//nav//a[@href="'.route('reservations.index').'"]'));
 
         RoomDecisionFixtures::assign($staff, $f['pool'], ['reservation.view-assigned', 'equipment.receive-assigned']);
-        $this->get($dashboard)->assertOk()->assertSeeTextInOrder(['Request review', 'Pickups and returns', 'Your reservations'])
-            ->assertSee(route('staff.equipment-returns.index'))->assertDontSee(route('staff.equipment-releases.index'))
-            ->assertDontSeeText('Administration');
+        $mixed = $this->get($dashboard)->assertOk()->assertSeeText('Requests to review')->assertDontSeeText('Your reservations')
+            ->assertDontSee(route('staff.equipment-releases.index'))->assertDontSeeText('Administration');
+        $tools = $this->htmlXPath($mixed->getContent())->query('//main//section[@aria-labelledby="staff-tools"]//a');
+        $this->assertCount(1, $tools);
+        $this->assertSame(route('staff.equipment-returns.index'), $tools->item(0)->getAttribute('href'));
 
         $f['requester']->givePermissionTo(Permission::findOrCreate('resource.manage', 'web'));
         $this->actingAs($f['requester'])->get($dashboard)->assertOk()
-            ->assertSeeTextInOrder(['Administration', 'Your reservations'])->assertSee(route('rooms.index'))
+            ->assertSeeText('Administration')->assertDontSeeText('Your reservations')->assertSeeText('My reservations')->assertSee(route('rooms.index'))
             ->assertDontSee(route('eligibility.index'))->assertDontSeeText('Request review')->assertDontSeeText('Pickups and returns');
+    }
+
+    public function test_dashboard_and_navigation_show_staff_only_their_personal_reservations(): void
+    {
+        $f = Equipment::make();
+        RoomDecisionFixtures::assign($f['requester'], $f['room']);
+        [$other, $membership] = Rooms::additionalRequester($f['reviewer'], $f['affiliation']);
+        [$otherGroup] = Rooms::storedGroup([...$f, 'requester' => $other, 'membership' => $membership]);
+        $otherUrl = route('reservations.show', $otherGroup);
+        $navLink = '//nav//a[@href="'.route('reservations.index').'"]';
+        $this->actingAs($f['requester']->fresh());
+        $availability = $this->get(route('availability.rooms'))->assertOk();
+        $this->assertCount(1, $this->htmlXPath($availability->getContent())->query($navLink));
+
+        DB::table('user_affiliations')->where('id', $f['membership'])->update(['withdrawn_at' => now()->utc()]);
+        $dashboard = route('dashboard');
+        $page = $this->get($dashboard)->assertOk()->assertSeeText('Requests to review')
+            ->assertDontSeeText('Your reservations')->assertDontSee($otherUrl);
+        $this->assertCount(0, $this->htmlXPath($page->getContent())->query($navLink));
+
+        [$history] = Rooms::storedGroup($f, ['decision_state' => 'cancelled'], ['state' => 'cancelled']);
+        $page = $this->get($dashboard)->assertOk()->assertDontSeeText('Your reservations')->assertDontSeeText('No upcoming reservations');
+        $this->assertCount(1, $this->htmlXPath($page->getContent())->query($navLink));
+        $availability = $this->get(route('availability.rooms'))->assertOk();
+        $this->assertCount(1, $this->htmlXPath($availability->getContent())->query($navLink));
+        $this->get(route('reservations.index'))->assertOk()->assertSee(route('reservations.show', $history))->assertDontSee($otherUrl);
+
+        [$ongoing] = Rooms::storedGroup($f, ['decision_state' => 'approved'], [
+            'state' => 'approved', 'starts_at' => '2026-11-18 00:30:00.000000', 'ends_at' => '2026-11-18 02:00:00.000000',
+        ]);
+        [$future] = Rooms::storedGroup($f, ['resource_id' => $f['pool']]);
+        $this->get($dashboard)->assertOk()->assertSeeTextInOrder(['Requests to review', 'Your reservations'])
+            ->assertSee(route('reservations.show', $ongoing))->assertSee(route('reservations.show', $future))
+            ->assertDontSee(route('reservations.show', $history))->assertDontSee($otherUrl);
     }
 
     public function test_dashboard_and_staff_menu_require_custody_capabilities_on_the_same_pool(): void
@@ -137,6 +176,41 @@ class EquipmentReservationTest extends TestCase
         $this->get($url)->assertOk();
     }
 
+    public function test_dashboard_lists_each_review_queue_once_and_keeps_empty_queues_in_the_staff_menu(): void
+    {
+        $f = Equipment::make();
+        RoomDecisionFixtures::assign($f['reviewer'], $f['room']);
+        RoomDecisionFixtures::assign($f['reviewer'], $f['pool']);
+        $dashboard = route('dashboard');
+        $queues = [
+            route('staff.room-decisions.index') => 'Room requests',
+            route('staff.equipment-decisions.index') => 'Equipment requests',
+        ];
+        $empty = $this->actingAs($f['reviewer']->fresh())->get($dashboard)->assertOk()
+            ->assertSeeText('Requests to review')->assertSeeText('No requests awaiting review.');
+        $markup = $this->htmlXPath($empty->getContent());
+        $this->assertCount(0, $markup->query('//main//*[@id="staff-tools" or @id="your-reservations"]'));
+        foreach ($queues as $url => $label) {
+            $this->assertCount(0, $markup->query('//main//a[@href="'.$url.'"]'), $label);
+            $this->assertCount(1, $markup->query('//nav//a[@href="'.$url.'"]'), $label);
+        }
+
+        Rooms::storedGroup($f);
+        Rooms::storedGroup($f, ['resource_id' => $f['pool']]);
+        $populated = $this->get($dashboard)->assertOk()->assertDontSeeText('No requests awaiting review.');
+        $markup = $this->htmlXPath($populated->getContent());
+        $this->assertSame('Requests to review', $markup->evaluate('normalize-space(//main//*[@id="attention-heading"])'));
+        $this->assertCount(0, $markup->query('//main//*[@id="staff-tools" or @id="your-reservations"]'));
+        foreach ($queues as $url => $label) {
+            $link = '//main//a[@href="'.$url.'"]';
+            $this->assertCount(1, $markup->query($link));
+            $this->assertSame('1', $markup->evaluate('normalize-space('.$link.'//strong)'));
+            $text = $markup->evaluate('normalize-space('.$link.')');
+            $this->assertStringContainsString($label, $text);
+            $this->assertStringContainsString('1 awaiting review', $text);
+        }
+    }
+
     public function test_dashboard_counts_match_scoped_review_queues_and_ready_eligibility_reviews(): void
     {
         $f = Equipment::make();
@@ -157,11 +231,14 @@ class EquipmentReservationTest extends TestCase
         $roomQueue = route('staff.room-decisions.index');
         $equipmentQueue = route('staff.equipment-decisions.index');
         $readyQueue = route('eligibility.index', ['state' => 'ready']);
-        $dashboard = $this->actingAs($actor->fresh())->get(route('dashboard'))->assertOk()->assertDontSeeText('All caught up');
+        $dashboard = $this->actingAs($actor->fresh())->get(route('dashboard'))->assertOk();
         $dom = $this->htmlXPath($dashboard->getContent());
+        $this->assertSame('Needs attention', $dom->evaluate('normalize-space(//main//*[@id="attention-heading"])'));
+        $this->assertCount(0, $dom->query('//main//*[@id="staff-tools"]'));
         $counts = '//main//section[@aria-labelledby="attention-heading"]//a';
         $this->assertCount(3, $dom->query($counts));
         foreach ([$roomQueue => 1, $equipmentQueue => 2, $readyQueue => 1] as $url => $count) {
+            $this->assertCount(1, $dom->query('//main//a[@href="'.$url.'"]'));
             $this->assertSame((string) $count, $dom->evaluate('normalize-space('.$counts.'[@href="'.$url.'"]//strong)'), $url);
         }
         $this->assertCount(1, $this->get($roomQueue)->assertOk()->viewData('requests'));
@@ -182,7 +259,10 @@ class EquipmentReservationTest extends TestCase
             $this->travelTo(CarbonImmutable::parse('2026-11-27 '.$time, 'Asia/Manila'));
             $response = $this->get(route('dashboard'))->assertOk();
             $dom = $this->htmlXPath($response->getContent());
-            $this->assertSame((string) $expected, $dom->evaluate('normalize-space(//main//section[@aria-labelledby="attention-heading"]//a[@href="'.$due.'"]//strong)'), $time);
+            $card = '//main//section[@aria-labelledby="attention-heading"]//a[@href="'.$due.'"]';
+            $this->assertSame('Needs attention', $dom->evaluate('normalize-space(//main//*[@id="attention-heading"])'));
+            $this->assertSame((string) $expected, $dom->evaluate('normalize-space('.$card.'//strong)'), $time);
+            $this->assertStringContainsString($expected.' due now', $dom->evaluate('normalize-space('.$card.')'), $time);
             $queue = $this->get($due)->assertOk()->viewData('occurrences');
             $this->assertEquals($expected ? [$f['occurrence']] : [], $queue->pluck('id')->all(), $time);
         }

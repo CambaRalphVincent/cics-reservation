@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
 use App\Services\EquipmentMissingBalance;
 use App\Services\RoomBookingPolicy;
+use App\Services\RoomDecisionAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Cursor;
@@ -16,6 +17,42 @@ use Illuminate\Support\Str;
 
 abstract class ReservationFormController extends Controller
 {
+    private const DECISION_STATES = ['pending', 'approved', 'rejected', 'cancelled', 'expired', 'all'];
+
+    protected function decisionQueue(Request $request, ?Builder $resources, string $kind): View
+    {
+        abort_unless($resources !== null && (clone $resources)->exists(), 403);
+        $filters = $this->decisionQueueFilters($request, 'pending');
+        $search = $filters['q'] ?? '';
+        $now = CarbonImmutable::now('UTC');
+        $requests = RoomDecisionAccess::requestsInState($resources, $filters['state'], $now, $search)
+            ->select(['id', 'public_reference', 'snapshots', 'fixed_expiry'])
+            ->selectRaw("CASE WHEN decision_state = 'pending' AND fixed_expiry <= ? THEN 'expired' ELSE decision_state END AS effective_state",
+                [RoomBookingPolicy::stamp($now)])
+            ->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->appends($filters);
+
+        // Page the groups first so a recurring request appears once and all its dates stay together.
+        $schedules = $requests->isEmpty() ? collect() : DB::table('reservation_occurrences')
+            ->whereIn('group_id', $requests->pluck('id'))->orderBy('group_id')->orderBy('sequence')
+            ->get(['group_id', 'starts_at', 'ends_at', 'state'])->groupBy('group_id');
+
+        return view('room-decisions.index', [
+            'decisionKind' => $kind, 'states' => self::DECISION_STATES, 'state' => $filters['state'],
+            'search' => $search, 'requests' => $requests, 'schedules' => $schedules,
+        ]);
+    }
+
+    protected function decisionQueueFilters(Request $request, string $defaultState): array
+    {
+        $state = $request->query('state', $defaultState);
+        abort_unless(in_array($state, self::DECISION_STATES, true), 422);
+        $query = $request->query('q') ?? '';
+        abort_unless(is_string($query) && Str::length($query) <= 255, 422);
+        $search = trim($query);
+
+        return $search === '' ? ['state' => $state] : ['state' => $state, 'q' => $search];
+    }
+
     // Both the borrower and staff views join the selected occurrence's loan as "loan".
     protected function addReturnTotals(Builder $query): void
     {
@@ -80,22 +117,6 @@ abstract class ReservationFormController extends Controller
             ->where(fn (Builder $scope) => $scope->whereNull('token.occurrence_id')->orWhereColumn('token.occurrence_id', 'o.id')));
     }
 
-    protected function canStartRequest(User $user): bool
-    {
-        return $user->hasVerifiedEmail() && $user->hasConfirmedRequesterEligibility()
-            && $this->bookingMemberships($user)->exists();
-    }
-
-    protected function bookingMemberships(User $user): Builder
-    {
-        return DB::table('user_affiliations as memberships')
-            ->join('affiliations', 'affiliations.id', '=', 'memberships.affiliation_id')
-            ->where('memberships.user_id', $user->getRawOriginal('id'))
-            ->whereNull('memberships.withdrawn_at')->whereNotNull('memberships.confirmed_at')
-            ->whereColumn('memberships.confirmed_by', '<>', 'memberships.user_id')
-            ->where('affiliations.active', true)->whereIn('affiliations.kind', ['organization', 'department']);
-    }
-
     protected function pickerSearch(Request $request, string $searchField, array $draftFields): string
     {
         $pickerFields = [...$draftFields, '_token', 'picker', $searchField];
@@ -114,7 +135,7 @@ abstract class ReservationFormController extends Controller
         $membershipId = $selection['user_affiliation_id'] ?? null;
         $resourceId = $selection['resource_id'] ?? null;
         $cursorName = $kind === 'room' ? 'rooms_cursor' : 'equipment_cursor';
-        $memberships = $this->bookingMemberships($request->user())
+        $memberships = $request->user()->bookingMemberships()
             ->select(['memberships.id as id', 'affiliations.name', 'affiliations.kind']);
 
         return [

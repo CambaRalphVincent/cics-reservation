@@ -7,6 +7,7 @@ use App\Services\MembershipAccess;
 use App\Services\MembershipService;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 class MembershipDecisionRequest extends FormRequest
 {
@@ -25,11 +26,13 @@ class MembershipDecisionRequest extends FormRequest
 
     public function reviewUrl(): string
     {
+        $listContext = Arr::only($this->query(), ['list_state', 'q', 'list_cursor']);
         if (! $this->routeIs('memberships.store')) {
-            return route('memberships.show', ['membership' => $this->route('membership')]);
+            return route('memberships.show', ['membership' => $this->route('membership'), ...$listContext]);
         }
 
         return route('memberships.create', [
+            ...$listContext,
             'user_id' => is_string($this->input('user_id')) ? $this->input('user_id') : '',
             'affiliation_id' => is_string($this->input('affiliation_id')) ? $this->input('affiliation_id') : '',
         ]);

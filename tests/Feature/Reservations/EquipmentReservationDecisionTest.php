@@ -8,6 +8,7 @@ use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\EquipmentBookingFixtures as Equipment;
 use Tests\Support\RoomBookingFixtures as Bookings;
@@ -23,6 +24,46 @@ class EquipmentReservationDecisionTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-20 09:00', 'Asia/Manila'));
+    }
+
+    public function test_equipment_queue_search_preserves_status_and_search_across_pages_and_excludes_other_resources(): void
+    {
+        $f = Equipment::make();
+        $f['requester']->update(['name' => 'Casey Santos']);
+        Assignments::assign($f['reviewer'], $f['pool']);
+        Assignments::assign($f['reviewer'], $f['room']);
+        DB::table('resources')->where('id', $f['room'])->update(['label' => 'Camera workshop room']);
+        $otherPool = DB::table('resources')->insertGetId([
+            'kind' => 'equipment', 'label' => 'Camera spares', 'total_qty' => 4, 'unavailable_on_hand' => 0,
+        ]);
+
+        $microphones = DB::table('resources')->insertGetId([
+            'kind' => 'equipment', 'label' => 'Microphones', 'total_qty' => 4, 'unavailable_on_hand' => 0,
+        ]);
+        Assignments::assign($f['reviewer'], (string) $microphones);
+        $references = [];
+        for ($i = 0; $i < 21; $i++) {
+            $reference = (string) Str::uuid();
+            Bookings::storedGroup($f, [
+                'resource_id' => $f['pool'], 'public_reference' => $reference, 'decision_state' => 'approved',
+            ], ['state' => 'approved']);
+            $references[] = $reference;
+        }
+        foreach ([$otherPool, $f['room'], $microphones] as $resource) {
+            Bookings::storedGroup($f, ['resource_id' => $resource, 'decision_state' => 'approved'], ['state' => 'approved']);
+        }
+        $filters = ['q' => 'AmErA', 'state' => 'approved'];
+        $first = $this->actingAs($f['reviewer'])->get(route('staff.equipment-decisions.index', $filters))->assertOk()
+            ->assertSeeTextInOrder(array_slice($references, 0, 20))->assertDontSeeText($references[20]);
+        $next = $first->viewData('requests')->nextPageUrl();
+        $this->assertNotNull($next);
+        $first->assertSee($next);
+        parse_str(parse_url($next, PHP_URL_QUERY), $nextQuery);
+        $this->assertSame($filters['q'], $nextQuery['q'] ?? null);
+        $this->assertSame($filters['state'], $nextQuery['state'] ?? null);
+
+        $this->get($next)->assertOk()->assertSeeText($references[20])->assertDontSeeText($references[0])
+            ->assertViewHas('requests', fn ($rows) => $rows->pluck('public_reference')->all() === [$references[20]]);
     }
 
     public function test_assigned_staff_can_approve_the_existing_quantity_after_filing_closes(): void
