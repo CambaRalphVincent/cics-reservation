@@ -151,6 +151,8 @@ class RoomReservationController extends ReservationFormController
             'resource_id' => ['nullable', 'string', 'regex:/\A[1-9][0-9]{0,19}\z/'],
             'week' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        $roomSearch = $this->availabilitySearch($request);
+
         $result = null;
         $failure = null;
         if (isset($data['resource_id'])) {
@@ -164,9 +166,11 @@ class RoomReservationController extends ReservationFormController
             }
         }
 
+        $cursor = $this->cursor($request);
+        $rooms = $result === null ? $this->availabilityPage('room', $roomSearch, $cursor) : null;
+
         return view('reservations.availability', [
-            'rooms' => DB::table('resources')->where('kind', 'room')->whereNull('retired_at')->orderBy('id')
-                ->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
+            'rooms' => $rooms, 'roomSearch' => $roomSearch,
             'availability' => $result, 'failure' => $failure,
             'canStartRequest' => $result !== null && $this->canStartRequest($request->user()),
         ]);

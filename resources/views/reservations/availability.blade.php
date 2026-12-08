@@ -1,6 +1,9 @@
 <x-app-layout>
     @php
         $listQuery = request()->only('cursor');
+        if ($roomSearch !== '') {
+            $listQuery['q'] = $roomSearch;
+        }
     @endphp
     <div class="availability-page">
         <div class="availability-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -103,6 +106,18 @@
                     <p class="room-note">{{ __('Verify your email to open a weekly timetable.') }}</p>
                 @endunless
 
+                <form method="get" action="{{ route('availability.rooms') }}" role="search" aria-labelledby="room-search-label" class="mt-6 max-w-2xl">
+                    <label id="room-search-label" for="room-search" class="block font-semibold">{{ __('Search by room name or number') }}</label>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <input id="room-search" name="q" type="search" value="{{ $roomSearch }}" maxlength="255"
+                               class="min-h-11 w-full min-w-0 rounded-md border-stone-400 focus:border-indigo-700 focus:ring-indigo-700 sm:w-auto sm:flex-1">
+                        <button type="submit" class="availability-button focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">{{ __('Search') }}</button>
+                        @if ($roomSearch !== '')
+                            <a class="inline-flex min-h-11 items-center px-2 font-semibold text-indigo-700 hover:underline" href="{{ route('availability.rooms') }}">{{ __('Clear search') }}</a>
+                        @endif
+                    </div>
+                </form>
+
                 <ul class="availability-list" aria-label="{{ __('Rooms') }}">
                     @forelse ($rooms as $room)
                         <li>
@@ -112,7 +127,7 @@
                             </a>
                         </li>
                     @empty
-                        <li class="availability-empty">{{ __('No active rooms are listed.') }}</li>
+                        <li class="availability-empty">{{ $roomSearch === '' ? __('No active rooms are listed.') : __('No rooms match your search.') }}</li>
                     @endforelse
                 </ul>
                 {{ $rooms->links() }}

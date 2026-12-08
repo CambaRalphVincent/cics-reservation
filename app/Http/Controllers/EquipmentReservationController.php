@@ -15,6 +15,7 @@ class EquipmentReservationController extends ReservationFormController
 
     public function availability(Request $request, EquipmentReservationService $service)
     {
+        $equipmentSearch = $this->availabilitySearch($request);
         $draft = $request->only(self::INTERVAL_FIELDS);
         $week = null;
         $interval = null;
@@ -36,11 +37,14 @@ class EquipmentReservationController extends ReservationFormController
             [$status, $errors] = $this->formErrors($exception);
         }
 
-        $choices = $this->resourceChoices($request, 'equipment');
+        $resourceId = $request->query('resource_id');
+        $selectedResource = $this->validId($resourceId) ? $this->activeResources('equipment')->find($resourceId) : null;
+        $cursor = $this->cursor($request, 'equipment_cursor');
 
         return response()->view('equipment-reservations.availability', [
-            ...$choices,
-            'canStartRequest' => $choices['selectedResource'] !== null && $this->canStartRequest($request->user()),
+            'resources' => $selectedResource === null ? $this->availabilityPage('equipment', $equipmentSearch, $cursor, 'equipment_cursor') : null,
+            'selectedResource' => $selectedResource, 'equipmentSearch' => $equipmentSearch,
+            'canStartRequest' => $selectedResource !== null && $this->canStartRequest($request->user()),
             'week' => $week, 'interval' => $interval, 'draft' => $draft, 'failure' => $errors,
         ], $status);
     }

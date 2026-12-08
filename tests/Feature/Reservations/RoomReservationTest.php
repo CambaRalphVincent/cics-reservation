@@ -454,13 +454,75 @@ class RoomReservationTest extends TestCase
         $this->assertStringContainsString('Verify email', $this->availabilityMarkup($unverified->getContent())->evaluate('normalize-space('.$verifyRow.')'));
     }
 
+    public function test_room_availability_search_finds_rooms_across_pages_and_returns_to_the_filtered_list(): void
+    {
+        $earlierRooms = [];
+        foreach (range(100, 119) as $number) {
+            $earlierRooms[] = ['kind' => 'room', 'label' => "West Lab {$number}"];
+        }
+        DB::table('resources')->insert($earlierRooms);
+        $fixture = Fixtures::make();
+        $target = 'West Lab 204';
+        DB::table('resources')->where('id', $fixture['room'])->update(['label' => $target]);
+        DB::table('resources')->insert(['kind' => 'room', 'label' => 'Art Studio']);
+        $this->actingAs($fixture['requester']);
+
+        $this->get(route('availability.rooms', ['q' => ' ']))->assertOk()
+            ->assertSeeText('West Lab 100')->assertDontSeeText($target);
+        $this->get(route('availability.rooms', ['q' => '204']))->assertOk()
+            ->assertViewHas('rooms', fn ($rooms) => $rooms->pluck('label')->all() === [$target]);
+
+        $first = $this->get(route('availability.rooms', ['q' => 'st LaB']))->assertOk()
+            ->assertDontSeeText($target);
+        $nextUrl = $first->viewData('rooms')->nextPageUrl();
+        $this->assertNotNull($nextUrl);
+        $second = $this->get($nextUrl)->assertOk()
+            ->assertViewHas('rooms', fn ($rooms) => $rooms->pluck('label')->all() === [$target]);
+        $list = $this->availabilityMarkup($second->getContent());
+        $searchForm = '//main//form[.//input[@name="q"]]';
+        $this->assertSame(route('availability.rooms'), $list->evaluate("string({$searchForm}/@action)"));
+        $this->assertCount(0, $list->query("{$searchForm}//input[@name='cursor']"));
+        $this->assertSame(route('availability.rooms'), $list->evaluate('string(//main//a[contains(., "Clear search")]/@href)'));
+
+        $roomUrl = $list->evaluate('string(//main//a[contains(., "West Lab 204")]/@href)');
+        $room = $this->get($roomUrl)->assertOk()->assertSeeText($target);
+        $timetable = $this->availabilityMarkup($room->getContent());
+        $weekUrl = $timetable->evaluate('string(//main//a[contains(., "Next week")]/@href)');
+        $week = $this->get($weekUrl)->assertOk()->assertSeeText($target)->assertSeeText('November 23, 2026');
+        $timetable = $this->availabilityMarkup($week->getContent());
+        $backUrl = $timetable->evaluate('string(//main//a[contains(., "Choose another room")]/@href)');
+        $returned = $this->get($backUrl)->assertOk()
+            ->assertViewHas('rooms', fn ($rooms) => $rooms->pluck('label')->all() === [$target]);
+        $this->assertSame('st LaB', $this->availabilityMarkup($returned->getContent())->evaluate('string(//main//input[@name="q"]/@value)'));
+    }
+
+    public function test_room_availability_search_matches_literal_characters_only_in_active_room_labels(): void
+    {
+        $fixture = Fixtures::make();
+        $target = 'Workshop 50%_A!';
+        DB::table('resources')->where('id', $fixture['room'])->update(['label' => $target]);
+        DB::table('resources')->insert(['kind' => 'room', 'label' => 'Workshop 500XA?']);
+        DB::table('resources')->insert(['kind' => 'room', 'label' => 'Workshop 50%_A! retired', 'retired_at' => now()]);
+        DB::table('resources')->insert(['kind' => 'equipment', 'label' => 'Workshop 50%_A! kit', 'total_qty' => 2, 'unavailable_on_hand' => 0]);
+        $this->actingAs($fixture['requester']);
+
+        foreach (['50%', '_A', 'A!'] as $query) {
+            $this->get(route('availability.rooms', ['q' => $query]))->assertOk()
+                ->assertViewHas('rooms', fn ($rooms) => $rooms->pluck('label')->all() === [$target]);
+        }
+        $this->get(route('availability.rooms', ['q' => 'unlisted']))->assertOk()->assertSeeText('No rooms match your search.');
+        foreach ([['invalid'], str_repeat('x', 256)] as $query) {
+            $this->get(route('availability.rooms', ['q' => $query]))->assertUnprocessable();
+        }
+    }
+
     public function test_room_timetable_displays_local_dates_and_times_for_same_day_and_overnight_entries(): void
     {
         $this->actingAs(User::factory()->make(['id' => 1]));
         // Direct view rendering skips the HTTP kernel that normally binds the signed-in user.
         request()->setUserResolver($this->app['auth']->userResolver());
         $page = $this->view('reservations.availability', [
-            'rooms' => [], 'failure' => null, 'canStartRequest' => false,
+            'rooms' => [], 'roomSearch' => '', 'failure' => null, 'canStartRequest' => false,
             'availability' => [
                 'resource' => ['id' => '12', 'label' => 'Synthetic seminar room'],
                 'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',
