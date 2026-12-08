@@ -13,6 +13,8 @@ class EquipmentReservationController extends ReservationFormController
 {
     private const INTERVAL_FIELDS = ['resource_id', 'pickup_date', 'pickup_time', 'due_date', 'due_time'];
 
+    private const DRAFT_FIELDS = [...self::INTERVAL_FIELDS, 'user_affiliation_id', 'requested_qty', 'purpose'];
+
     public function availability(Request $request, EquipmentReservationService $service)
     {
         $equipmentSearch = $this->availabilitySearch($request);
@@ -51,25 +53,28 @@ class EquipmentReservationController extends ReservationFormController
 
     public function create(Request $request)
     {
-        return view('equipment-reservations.create', [
-            ...$this->choices($request, 'equipment'),
-            'draft' => $request->only(self::INTERVAL_FIELDS),
-        ]);
+        $equipmentSearch = $this->pickerSearch($request, 'equipment_search', self::DRAFT_FIELDS);
+
+        return view('equipment-reservations.create', $this->equipmentForm($request, $equipmentSearch));
+    }
+
+    private function equipmentForm(Request $request, string $equipmentSearch = ''): array
+    {
+        $draft = $request->only($request->isMethod('post') ? self::DRAFT_FIELDS : [...self::INTERVAL_FIELDS, 'user_affiliation_id']);
+
+        return [...$this->choices($request, 'equipment', $equipmentSearch, $draft), 'draft' => $draft, 'equipmentSearch' => $equipmentSearch];
     }
 
     public function preview(Request $request, EquipmentReservationService $service)
     {
         try {
-            $preview = $service->preview($request->user(), $request->except('_token'));
+            $preview = $service->preview($request->user(), $request->except('_token', 'equipment_search'));
         } catch (ValidationException|HttpExceptionInterface $exception) {
             [$status, $errors] = $this->formErrors($exception);
-            $choices = $this->choices($request, 'equipment');
-            $choices['resources']->withPath(route('equipment-reservations.create'));
-            $choices['memberships']->withPath(route('equipment-reservations.create'));
+            $equipmentSearch = $this->availabilitySearch($request, 'equipment_search');
 
             return response()->view('equipment-reservations.create', [
-                ...$choices, 'draft' => $request->only([...self::INTERVAL_FIELDS, 'requested_qty', 'purpose', 'user_affiliation_id']),
-                'failure' => $errors,
+                ...$this->equipmentForm($request, $equipmentSearch), 'failure' => $errors,
             ], $status);
         }
         $key = (string) Str::uuid();

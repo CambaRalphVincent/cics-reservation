@@ -61,6 +61,7 @@ class RoomReservationTest extends TestCase
         foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $name) {
             $this->get(route($name, $group))->assertRedirect(route('login'));
         }
+        $this->post(route('reservations.create'), ['picker' => 'search', 'room_search' => 'room'])->assertRedirect(route('login'));
         $this->post(route('reservations.preview'), $fixture['input'])->assertRedirect(route('login'));
         $this->post(route('reservations.store'), $fixture['input'])->assertRedirect(route('login'));
         $this->post(route('reservations.cancel', $group), [])->assertRedirect(route('login'));
@@ -80,6 +81,78 @@ class RoomReservationTest extends TestCase
             ->assertSeeTextInOrder(['Email delivery', 'Request submitted', 'Queued for sending'])->assertDontSeeText('reservation.submitted');
         $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference)
             ->assertSeeText('New room request')->assertSeeText('New equipment request');
+    }
+
+    public function test_room_request_picker_finds_rooms_beyond_the_first_page_and_keeps_an_incomplete_draft(): void
+    {
+        $rooms = [];
+        foreach (range(1, 20) as $number) {
+            $rooms[] = ['kind' => 'room', 'label' => "Lecture Room {$number}"];
+        }
+        DB::table('resources')->insert($rooms);
+        $fixture = Fixtures::make();
+        $target = (string) DB::table('resources')->insertGetId(['kind' => 'room', 'label' => 'Studio 207']);
+        $draft = [...$fixture['input'], 'end_time' => '', 'purpose' => 'Synthetic rehearsal & planning'];
+        $url = route('reservations.create');
+        $this->actingAs($fixture['requester']);
+        $before = Fixtures::state();
+
+        $entry = $this->get(route('reservations.create', ['resource_id' => $fixture['room']]))->assertOk()
+            ->assertDontSeeText('Studio 207');
+        $selectedRoom = 'string(//select[@name="resource_id"]//option[@selected]/@value)';
+        $this->assertSame($fixture['room'], $this->availabilityMarkup($entry->getContent())->evaluate($selectedRoom));
+
+        $search = $this->post($url, [...$draft, 'picker' => 'search', 'room_search' => '207'])->assertOk()
+            ->assertViewHas('resources', fn ($rooms) => $rooms->pluck('label')->all() === ['Studio 207'])
+            ->assertSeeText('1 matching room on this page.')->assertSeeText('Studio 207');
+        $form = $this->availabilityMarkup($search->getContent());
+        $this->assertSame($fixture['room'], $form->evaluate($selectedRoom));
+        $this->assertSame($draft['purpose'], $form->evaluate('normalize-space(//textarea[@name="purpose"])'));
+        $this->assertSame($draft['start_time'], $form->evaluate('string(//input[@name="start_time"]/@value)'));
+        $this->assertSame('', $form->evaluate('string(//input[@name="end_time"]/@value)'));
+
+        $cleared = $this->post($url, [...$draft, 'resource_id' => $target, 'picker' => 'clear', 'room_search' => '207'])
+            ->assertOk()->assertSeeText('Lecture Room 1')->assertSeeText('Studio 207');
+        $this->assertSame($target, $this->availabilityMarkup($cleared->getContent())->evaluate($selectedRoom));
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_room_request_picker_pages_affiliations_without_losing_the_schedule_or_putting_it_in_a_url(): void
+    {
+        $fixture = Fixtures::make();
+        foreach (range(1, 20) as $number) {
+            $name = "Synthetic Club {$number}";
+            $affiliation = DB::table('affiliations')->insertGetId([
+                'name' => $name, 'normalized_name' => strtolower($name), 'kind' => 'organization',
+                'adviser_or_head_name' => 'Synthetic Adviser', 'active' => true,
+            ]);
+            DB::table('user_affiliations')->insert([
+                'user_id' => $fixture['requester']->id, 'affiliation_id' => $affiliation,
+                'confirmed_by' => $fixture['reviewer']->id, 'confirmed_at' => now(),
+            ]);
+        }
+        $draft = $fixture['input'];
+        $search = $this->actingAs($fixture['requester'])->post(route('reservations.create'), [
+            ...$draft, 'picker' => 'search', 'room_search' => 'Synthetic Room',
+        ])->assertOk()->assertDontSeeText('Synthetic Club 20');
+        $form = $this->availabilityMarkup($search->getContent());
+        $next = $form->evaluate('string(//button[contains(@formaction, "memberships_cursor=")]/@formaction)');
+        $this->assertNotSame('', $next);
+        foreach ($form->query('//@formaction | //form/@action | //a/@href') as $attribute) {
+            parse_str(parse_url($attribute->value, PHP_URL_QUERY) ?: '', $query);
+            $this->assertSame([], array_intersect_key($query, $draft));
+        }
+
+        $second = $this->post($next, [...$draft, 'room_search' => 'Synthetic Room'])
+            ->assertOk()->assertSeeText('Synthetic Club 20');
+        $form = $this->availabilityMarkup($second->getContent());
+        foreach (['resource_id', 'user_affiliation_id'] as $field) {
+            $this->assertSame($draft[$field], $form->evaluate("string(//select[@name='{$field}']//option[@selected]/@value)"));
+        }
+        foreach (['date', 'start_time', 'end_time'] as $field) {
+            $this->assertSame($draft[$field], $form->evaluate("string(//input[@name='{$field}']/@value)"));
+        }
+        $this->assertSame($draft['purpose'], $form->evaluate('normalize-space(//textarea[@name="purpose"])'));
     }
 
     public function test_my_reservations_shows_new_request_links_to_staff_only_with_requester_eligibility_and_membership(): void
@@ -139,7 +212,10 @@ class RoomReservationTest extends TestCase
     {
         $fixture = Fixtures::make();
         $this->actingAs($fixture['requester'])->withSession(['_token' => 'synthetic-csrf-token']);
-        $this->post(route('reservations.preview'), [...$fixture['input'], '_token' => 'synthetic-csrf-token'])->assertOk();
+        $this->post(route('reservations.preview'), [...$fixture['input'], '_token' => 'synthetic-csrf-token', 'room_search' => 'Synthetic'])
+            ->assertOk()->assertViewIs('reservations.preview');
+        $this->post(route('reservations.preview'), [...$fixture['input'], 'unrecognized' => 'value'])
+            ->assertSessionHasErrors('request');
         $this->post(route('reservations.store'), [...Fixtures::command($fixture), '_token' => 'synthetic-csrf-token'])->assertRedirect();
         $group = DB::table('reservation_groups')->sole();
         $this->post(route('reservations.cancel', (string) $group->id), [

@@ -96,23 +96,39 @@ abstract class ReservationFormController extends Controller
             ->where('affiliations.active', true)->whereIn('affiliations.kind', ['organization', 'department']);
     }
 
-    protected function choices(Request $request, string $kind): array
+    protected function pickerSearch(Request $request, string $searchField, array $draftFields): string
     {
-        $selected = $request->input('user_affiliation_id', $request->old('user_affiliation_id', ''));
+        $pickerFields = [...$draftFields, '_token', 'picker', $searchField];
+        abort_unless(array_diff(array_keys($request->post()), $pickerFields) === [], 422);
+
+        return match ($request->post('picker')) {
+            'search' => $this->availabilitySearch($request, $searchField),
+            'clear' => '',
+            null => $this->availabilitySearch($request),
+            default => abort(422),
+        };
+    }
+
+    protected function choices(Request $request, string $kind, string $search, array $selection): array
+    {
+        $membershipId = $selection['user_affiliation_id'] ?? null;
+        $resourceId = $selection['resource_id'] ?? null;
+        $cursorName = $kind === 'room' ? 'rooms_cursor' : 'equipment_cursor';
         $memberships = $this->bookingMemberships($request->user())
             ->select(['memberships.id as id', 'affiliations.name', 'affiliations.kind']);
 
         return [
-            ...$this->resourceChoices($request, $kind),
+            'resources' => $this->availabilityPage($kind, $search, $this->cursor($request, $cursorName), $cursorName)->withQueryString(),
+            'selectedResource' => $this->validId($resourceId) ? $this->activeResources($kind)->where('id', $resourceId)->first() : null,
             'memberships' => (clone $memberships)->orderBy('id')
                 ->cursorPaginate(20, ['*'], 'memberships_cursor', $this->cursor($request, 'memberships_cursor'))->withQueryString(),
-            'selectedMembership' => $this->validId($selected) ? $memberships->where('memberships.id', $selected)->first() : null,
+            'selectedMembership' => $this->validId($membershipId) ? $memberships->where('memberships.id', $membershipId)->first() : null,
         ];
     }
 
-    protected function availabilitySearch(Request $request): string
+    protected function availabilitySearch(Request $request, string $field = 'q'): string
     {
-        $search = $request->query('q') ?? '';
+        $search = $request->input($field) ?? '';
         abort_unless(is_string($search) && Str::length($search) <= 255, 422);
 
         return trim($search);
@@ -133,19 +149,6 @@ abstract class ReservationFormController extends Controller
     protected function activeResources(string $kind): Builder
     {
         return DB::table('resources')->where('kind', $kind)->whereNull('retired_at')->select(['id', 'label']);
-    }
-
-    protected function resourceChoices(Request $request, string $kind): array
-    {
-        $selected = $request->input('resource_id', $request->old('resource_id', ''));
-        $resources = $this->activeResources($kind);
-        $cursor = $kind === 'room' ? 'rooms_cursor' : 'equipment_cursor';
-
-        return [
-            'resources' => (clone $resources)->orderBy('id')
-                ->cursorPaginate(20, ['*'], $cursor, $this->cursor($request, $cursor))->withQueryString(),
-            'selectedResource' => $this->validId($selected) ? $resources->where('id', $selected)->first() : null,
-        ];
     }
 
     protected function validId(mixed $id): bool
