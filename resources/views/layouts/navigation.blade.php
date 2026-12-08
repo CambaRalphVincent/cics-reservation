@@ -5,8 +5,10 @@
         ['dashboard', 'Dashboard', 'dashboard'],
         ['availability.rooms', 'Room availability', 'availability.rooms'],
         ['availability.equipment', 'Equipment availability', 'availability.equipment'],
-        ['reservations.index', 'My reservations', 'reservations.*'],
     ];
+    if (! $staffSections || $actor->canStartReservation() || $actor->ownedReservationGroups()->exists()) {
+        $primaryLinks[] = ['reservations.index', 'My reservations', 'reservations.*'];
+    }
     $navAction = 'inline-flex min-h-11 items-center gap-2 rounded-sm px-2 text-sm font-semibold hover:bg-indigo-50 hover:text-indigo-800';
     $activeLink = 'text-indigo-700 underline decoration-2 underline-offset-4';
     $panel = 'absolute top-full z-50 max-h-[60vh] overflow-y-auto overscroll-contain rounded-lg border border-[#d8d8cf] bg-[#faf9f6] p-3 shadow-lg';

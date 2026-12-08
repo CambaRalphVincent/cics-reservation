@@ -89,6 +89,8 @@ test('an administrator title and global read grants do not grant eligibility adm
     $target = User::factory()->create(['email' => 'private-target@example.test']);
     $before = c01EligibilityStoredState($target);
     $this->actingAs($actor)->get(route('eligibility.index'))->assertForbidden()->assertDontSee($target->email);
+    $this->get(route('eligibility.index', ['state' => 'all', 'q' => 'private-target']))
+        ->assertForbidden()->assertDontSee($target->email);
     $this->get(route('eligibility.show', $target))->assertForbidden()->assertDontSee($target->email);
     $this->post(route('eligibility.update', $target), c01EligibilityInput())->assertForbidden();
     $this->get(route('eligibility.show', ['user' => '999999999']))->assertForbidden();
@@ -503,13 +505,108 @@ test('withdrawal preserves memberships grants scopes prior history and implement
     $this->assertSame($auditBefore, (array) DB::table('audit_events')->where('id', $auditBefore['id'])->sole());
     $this->assertSame($receiptBefore, (array) DB::table('command_receipts')->where('id', $receiptBefore['id'])->sole());
     $this->actingAs($target->fresh())->get('/profile')->assertOk();
-    $this->get('/dashboard')->assertOk()->assertSeeText('Your eligibility is withdrawn.');
+    $this->get('/dashboard')->assertOk()->assertSeeText('Staff tools')->assertDontSeeText('Your reservations');
+    $this->get(route('reservations.index'))->assertOk()->assertViewHas('canStartRequest', false);
     $beforeDelete = c01EligibilityStoredState($target);
     $this->delete('/profile', ['password' => 'password'])->assertForbidden();
     $this->assertSame($beforeDelete, c01EligibilityStoredState($target));
     $this->post('/logout')->assertRedirect('/');
     $this->assertGuest();
     // Reservation history/cancellation await their own workflow; this qualifies existing account routes only.
+});
+
+test('eligibility search filters matching names and emails by requester status and readiness', function () {
+    $actor = c01EligibilityActor();
+    $actor->update(['email' => 'admin+campus@example.test']);
+    $ready = User::factory()->create(['name' => 'Campus Coordinator']);
+    $unverified = User::factory()->unverified()->create(['email' => 'unverified+campus@example.test']);
+    $confirmed = User::factory()->create([
+        'email' => 'confirmed+campus@example.test', 'eligibility_state' => 'confirmed',
+        'eligibility_confirmed_by' => $actor->id, 'eligibility_confirmed_at' => now(),
+    ]);
+    $withdrawn = User::factory()->create(['email' => 'withdrawn+campus@example.test', 'eligibility_state' => 'withdrawn']);
+    User::factory()->create(['name' => 'Other account', 'email' => 'other@example.test']);
+
+    $search = ['q' => 'aMpUs'];
+    $this->actingAs($actor)->get(route('eligibility.index', $search))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->modelKeys() === [$actor->id, $ready->id, $unverified->id]);
+    $this->get(route('eligibility.index', [...$search, 'state' => 'all']))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->modelKeys() === [$actor->id, $ready->id, $unverified->id, $confirmed->id, $withdrawn->id]);
+    $this->get(route('eligibility.index', [...$search, 'state' => 'ready']))->assertOk()
+        ->assertSeeText($ready->email)->assertDontSeeText($unverified->email)
+        ->assertViewHas('users', fn ($users) => $users->modelKeys() === [$ready->id]);
+});
+
+test('eligibility search matches literal punctuation and exact email addresses and validates the query', function () {
+    $actor = c01EligibilityActor();
+    $match = User::factory()->create(['name' => 'Circle! 50% coordinator', 'email' => 'team_officer@example.test']);
+    User::factory()->create(['name' => 'Circle 500 coordinator', 'email' => 'teamxofficer@example.test']);
+    $this->actingAs($actor);
+
+    foreach (['50%', 'team_off', 'circle!'] as $search) {
+        $this->get(route('eligibility.index', ['q' => $search]))->assertOk()
+            ->assertSeeText($match->email)->assertViewHas('users', fn ($users) => $users->modelKeys() === [$match->id]);
+    }
+    User::factory()->create(['email' => 'otherteam_officer@example.test']);
+    $this->get(route('eligibility.index', ['q' => strtoupper($match->email)]))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->modelKeys() === [$match->id]);
+    $this->get(route('eligibility.index', ['q' => str_repeat('x', 255)]))->assertOk()
+        ->assertViewHas('users', fn ($users) => $users->isEmpty());
+    foreach ([['invalid'], str_repeat('x', 256)] as $search) {
+        $this->get(route('eligibility.index', ['q' => $search]))->assertUnprocessable();
+    }
+});
+
+test('eligibility search keeps the filtered page through review and decision redirects', function () {
+    $actor = c01EligibilityActor();
+    User::factory()->count(20)->create(['name' => 'Outreach officer']);
+    $target = User::factory()->create(['name' => 'Synthetic coordinator', 'email' => 'last+outreach@example.test']);
+    User::factory()->create(['name' => 'Other account', 'email' => 'other@example.test']);
+    $filters = ['state' => 'all', 'q' => 'uTrEaCh'];
+
+    $this->actingAs($actor);
+    $first = $this->get(route('eligibility.index', $filters))->assertOk()->assertDontSeeText($target->email);
+    $next = $first->viewData('users')->nextPageUrl();
+    $this->assertNotNull($next);
+    $first->assertSee($next);
+    parse_str(parse_url($next, PHP_URL_QUERY), $context);
+    $this->assertSame($filters['q'], $context['q'] ?? null);
+    $this->assertSame($filters['state'], $context['state'] ?? null);
+    $this->assertNotEmpty($context['cursor'] ?? null);
+    $second = $this->get($next)->assertOk()->assertSeeText($target->email)
+        ->assertViewHas('users', fn ($users) => $users->modelKeys() === [$target->id]);
+
+    $attribute = function ($page, string $path): string {
+        $document = new DOMDocument;
+        $this->assertTrue($document->loadHTML($page->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING));
+        $value = (new DOMXPath($document))->evaluate('string('.$path.')');
+        $this->assertNotSame('', $value);
+
+        return $value;
+    };
+    $assertDestination = function (string $url, string $route) use ($context) {
+        $this->assertSame($route, strtok($url, '?'));
+        parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
+        $this->assertEquals($context, $query);
+    };
+
+    $detailRoute = route('eligibility.show', $target);
+    $show = $attribute($second, '//main//a[starts-with(@href, "'.$detailRoute.'?")]/@href');
+    $assertDestination($show, $detailRoute);
+    $detail = $this->get($show)->assertOk();
+    $back = $attribute($detail, '//main//a[starts-with(@href, "'.route('eligibility.index').'?")]/@href');
+    $assertDestination($back, route('eligibility.index'));
+    $this->get($back)->assertOk()->assertSeeText($target->email);
+
+    $action = $attribute($detail, '//main//form[@method="post"]/@action');
+    $assertDestination($action, route('eligibility.update', $target));
+    $input = c01EligibilityInput();
+    $invalid = $this->post($action, [...$input, 'reason' => ''])->assertSessionHasErrors('reason')->assertRedirect();
+    $assertDestination($invalid->headers->get('Location'), $detailRoute);
+    $this->get($invalid->headers->get('Location'))->assertOk()->assertSee($input['idempotency_key']);
+    $saved = $this->post($action, $input)->assertSessionHasNoErrors()->assertRedirect();
+    $assertDestination($saved->headers->get('Location'), $detailRoute);
+    $this->get(route('eligibility.show', $target))->assertOk()->assertSee(route('eligibility.index', ['state' => 'confirmed']));
 });
 
 test('authorized forms escape identity text generate a key and bound listing size', function () {

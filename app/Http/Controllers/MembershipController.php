@@ -21,8 +21,9 @@ class MembershipController extends Controller
     public function index(Request $request, MembershipAccess $access): View
     {
         abort_unless($access->allows($request->user()), 403);
-        $state = $request->query('state', 'pending');
-        abort_unless(is_string($state) && in_array($state, ['pending', 'confirmed', 'withdrawn'], true), 422);
+        $listQuery = $this->listQuery($request);
+        $state = $listQuery['state'];
+        $search = $listQuery['q'] ?? '';
 
         $memberships = DB::table('user_affiliations as memberships')
             ->join('users as members', 'members.id', '=', 'memberships.user_id')
@@ -44,9 +45,16 @@ class MembershipController extends Controller
             }
         }
 
+        if ($search !== '') {
+            $pattern = $this->containsPattern($search);
+            $memberships->whereRaw("(LOWER(members.name) LIKE LOWER(?) ESCAPE '!' OR LOWER(affiliations.name) LIKE LOWER(?) ESCAPE '!')",
+                [$pattern, $pattern]);
+        }
+
         return view('memberships.index', [
-            'state' => $state,
-            'memberships' => $memberships->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $this->cursor($request))->withQueryString(),
+            'state' => $state, 'search' => $search, 'listQuery' => $listQuery, 'listContext' => $this->formContext($listQuery),
+            'memberships' => $memberships->orderBy('id')->cursorPaginate(20, ['*'], 'cursor', $listQuery['cursor'] ?? null)
+                ->appends($listQuery),
         ]);
     }
 
@@ -56,9 +64,8 @@ class MembershipController extends Controller
         $userId = $request->query('user_id', '');
         $affiliationId = $request->query('affiliation_id', '');
         abort_unless(is_string($userId) && is_string($affiliationId), 422);
-        $accountSearch = $request->query('account_search') ?? '';
-        abort_unless(is_string($accountSearch) && Str::length($accountSearch) <= 255, 422);
-        $accountSearch = trim($accountSearch);
+        $listQuery = $this->listQuery($request);
+        $accountSearch = $this->searchTerm($request, 'account_search');
         $usersCursor = $this->cursor($request, 'users_cursor');
 
         // A failed review belongs to its exact pair, never to a newly selected account or affiliation.
@@ -87,6 +94,7 @@ class MembershipController extends Controller
             && $this->coherentIdentity($target) && $this->coherentCatalog($affiliation);
 
         return view('memberships.create', [
+            'listQuery' => $listQuery, 'listContext' => $this->formContext($listQuery),
             'users' => $target === null ? $this->accountChoices($accountSearch, $usersCursor) : null,
             'accountSearch' => $accountSearch,
             'affiliations' => DB::table('affiliations')->select(['id', 'name', 'kind'])
@@ -107,6 +115,8 @@ class MembershipController extends Controller
 
     public function store(MembershipDecisionRequest $request, MembershipService $service): RedirectResponse
     {
+        $listContext = $this->formContext($this->listQuery($request));
+
         try {
             $result = $service->create($request->user(), $request->validated());
         } catch (ValidationException $exception) {
@@ -116,7 +126,7 @@ class MembershipController extends Controller
             throw $exception;
         }
 
-        return redirect()->route('memberships.show', ['membership' => $result['membership_id']])
+        return redirect()->route('memberships.show', ['membership' => $result['membership_id'], ...$listContext])
             ->with('status', $result['replayed'] ? 'membership-replayed' : 'membership-created');
     }
 
@@ -125,6 +135,8 @@ class MembershipController extends Controller
         // Denied readers must not learn whether a particular membership exists.
         abort_unless($access->allows($request->user()), 403);
         abort_unless($this->validId($membership), 404);
+        $listQuery = $this->listQuery($request);
+        $listContext = $this->formContext($listQuery);
         $record = $this->memberships()->where('memberships.id', $membership)->first();
         abort_if($record === null, 404);
         $target = $this->users()->findOrFail($record->user_id);
@@ -154,6 +166,7 @@ class MembershipController extends Controller
         $canChange = $coherentSelection && ! $isSelf && ! $staleForm;
 
         return view('memberships.show', [
+            'listQuery' => $listQuery, 'listContext' => $listContext,
             'membership' => $record, 'target' => $target, 'affiliation' => $affiliation,
             'state' => $state, 'isSelf' => $isSelf, 'coherentSelection' => $coherentSelection,
             'history' => $this->memberships()->where('memberships.user_id', $record->user_id)
@@ -173,6 +186,8 @@ class MembershipController extends Controller
 
     public function update(MembershipDecisionRequest $request, string $membership, MembershipService $service): RedirectResponse
     {
+        $listContext = $this->formContext($this->listQuery($request));
+
         try {
             $result = $service->change($request->user(), $membership, $request->validated());
         } catch (ValidationException $exception) {
@@ -182,15 +197,51 @@ class MembershipController extends Controller
             throw $exception;
         }
 
-        return redirect()->route('memberships.show', ['membership' => $membership])
+        return redirect()->route('memberships.show', ['membership' => $membership, ...$listContext])
             ->with('status', $result['replayed'] ? 'membership-replayed' : 'membership-recorded');
+    }
+
+    private function listQuery(Request $request): array
+    {
+        $onIndex = $request->routeIs('memberships.index');
+        $state = $onIndex ? $request->query('state', 'pending') : $request->query('list_state');
+        abort_unless((! $onIndex && $state === null) || in_array($state, ['pending', 'confirmed', 'withdrawn'], true), 422);
+
+        return array_filter([
+            'state' => $state,
+            'q' => $this->searchTerm($request, 'q'),
+            'cursor' => $this->cursor($request, $onIndex ? 'cursor' : 'list_cursor')?->encode(),
+        ], static fn ($value) => $value !== null && $value !== '');
+    }
+
+    private function formContext(array $listQuery): array
+    {
+        // The decision command protects "state", and membership history has its own "cursor".
+        return array_filter([
+            'list_state' => $listQuery['state'] ?? null,
+            'q' => $listQuery['q'] ?? null,
+            'list_cursor' => $listQuery['cursor'] ?? null,
+        ], static fn ($value) => $value !== null);
+    }
+
+    private function searchTerm(Request $request, string $key): string
+    {
+        $search = $request->query($key) ?? '';
+        abort_unless(is_string($search) && Str::length($search) <= 255, 422);
+
+        return trim($search);
+    }
+
+    private function containsPattern(string $search): string
+    {
+        return '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
     }
 
     private function accountChoices(string $search, ?Cursor $cursor): CursorPaginator
     {
         $users = $this->users()->select(['id', 'name', 'email']);
         if ($search !== '') {
-            $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $pattern = $this->containsPattern($search);
             $users->whereRaw("(LOWER(name) LIKE LOWER(?) ESCAPE '!' OR LOWER(email) LIKE LOWER(?) ESCAPE '!')", [$pattern, $pattern]);
         }
 

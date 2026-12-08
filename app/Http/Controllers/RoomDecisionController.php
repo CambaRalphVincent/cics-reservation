@@ -7,33 +7,20 @@ use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
-class RoomDecisionController extends Controller
+class RoomDecisionController extends ReservationFormController
 {
-    private const STATES = ['pending', 'approved', 'rejected', 'cancelled', 'expired'];
-
     private const SESSION_KEY = 'room_decision_failed';
 
     public function __construct(private RoomDecisionAccess $access) {}
 
     public function index(Request $request)
     {
-        $rooms = $this->access->viewableRooms($request->user());
-        abort_unless($rooms !== null && (clone $rooms)->exists(), 403);
-        $state = $request->query('state', 'pending');
-        abort_unless(in_array($state, self::STATES, true), 422);
-
-        $query = RoomDecisionAccess::requestsInState($rooms, $state, CarbonImmutable::now('UTC'));
-
-        return view('room-decisions.index', ['state' => $state, 'states' => self::STATES,
-            'requests' => $query->orderBy('id')->cursorPaginate(20, ['id', 'public_reference', 'snapshots', 'fixed_expiry'],
-                'cursor', $this->cursor($request))->withQueryString(),
-        ]);
+        return $this->decisionQueue($request, $this->access->viewableRooms($request->user()), 'room');
     }
 
     public function show(Request $request, string $reservation)
@@ -118,24 +105,10 @@ class RoomDecisionController extends Controller
                 && $state === 'pending' && $occurrences->count() === 1,
             'stale' => $stale, 'failure' => $failed['errors'] ?? [], 'form' => $form,
             'revisionFields' => array_keys($current),
+            'queueFilters' => $this->decisionQueueFilters($request, $state),
+            'queueCursor' => $this->cursor($request, 'queue_cursor')?->encode(),
             'history' => RoomReservationHistory::query($id)->cursorPaginate(20, ['*'], 'cursor',
                 $this->cursor($request))->withQueryString(),
         ];
-    }
-
-    private function cursor(Request $request): ?Cursor
-    {
-        $encoded = $request->query('cursor');
-        if ($encoded === null) {
-            return null;
-        }
-        abort_unless(is_string($encoded) && strlen($encoded) <= 512, 422);
-        $data = json_decode(base64_decode(strtr($encoded, '-_', '+/'), true) ?: '', true);
-        abort_unless(is_array($data) && count($data) === 2 && isset($data['id'], $data['_pointsToNextItems'])
-            && (is_int($data['id']) || is_string($data['id']))
-            && preg_match('/\A[1-9][0-9]{0,19}\z/', (string) $data['id'])
-            && is_bool($data['_pointsToNextItems']), 422);
-
-        return new Cursor(['id' => $data['id']], $data['_pointsToNextItems']);
     }
 }

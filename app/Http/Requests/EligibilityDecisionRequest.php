@@ -7,6 +7,7 @@ use App\Services\EligibilityAccess;
 use App\Services\IdentityService;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 class EligibilityDecisionRequest extends FormRequest
 {
@@ -31,6 +32,8 @@ class EligibilityDecisionRequest extends FormRequest
 
     protected function getRedirectUrl(): string
     {
-        return route('eligibility.show', ['user' => $this->route('user')]);
+        return route('eligibility.show', [
+            'user' => $this->route('user'), ...Arr::only($this->query(), ['state', 'q', 'cursor']),
+        ]);
     }
 }

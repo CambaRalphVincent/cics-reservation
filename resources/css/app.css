@@ -114,7 +114,7 @@
 .dashboard-clear { color: #285543; font-weight: 600; }
 .dashboard-metrics {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
     gap: 1px;
     margin-top: 1rem;
     border: 1px solid var(--line);
@@ -125,8 +125,8 @@
     min-height: 6rem; height: 100%; padding: .85rem 1rem; background: white;
 }
 .dashboard-metric-label { font-size: .95rem; font-weight: 600; }
-.dashboard-metric-value { display: flex; align-items: baseline; gap: .65rem; color: var(--accent); }
-.dashboard-metric-value strong { font-size: 2rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dashboard-metric-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; color: var(--muted); font-size: .95rem; }
+.dashboard-metric-value strong { color: var(--accent); font-size: 2rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dashboard-metric:is(:hover, :focus-visible) { background: #eeedf8; }
 .dashboard-metric:focus-visible { position: relative; z-index: 1; }
 .dashboard-groups {
@@ -142,8 +142,7 @@
     min-height: 48px; padding: .65rem .4rem; color: var(--accent); font-weight: 600;
 }
 .dashboard-arrow { display: inline-block; margin-inline-start: .2rem; color: var(--accent); }
-.dashboard-count, .dashboard-meta, .dashboard-booking-date { color: var(--muted); font-size: .925rem; font-weight: 400; }
-.dashboard-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dashboard-meta, .dashboard-booking-date { color: var(--muted); font-size: .925rem; font-weight: 400; }
 .dashboard-action:is(:hover, :focus-visible), .dashboard-booking:is(:hover, :focus-visible) { background: #eeedf8; }
 .dashboard-action:is(:hover, :focus-visible) > :first-child,
 .dashboard-booking:is(:hover, :focus-visible) strong,

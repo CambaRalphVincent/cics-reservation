@@ -61,6 +61,14 @@ function c01CatalogFixture(array $overrides = []): string
     ], $overrides));
 }
 
+function c01CatalogMarkup(string $html): DOMXPath
+{
+    $document = new DOMDocument;
+    expect($document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING))->toBeTrue();
+
+    return new DOMXPath($document);
+}
+
 function c01CatalogStoredState(): array
 {
     $state = [];
@@ -120,6 +128,7 @@ test('an admin title eligibility authority and global read grants do not authori
     foreach (['affiliations.index', 'affiliations.create'] as $route) {
         $this->get(route($route))->assertForbidden()->assertDontSee('Private Synthetic Catalog Entry');
     }
+    $this->get(route('affiliations.index', ['q' => 'Private Synthetic']))->assertForbidden()->assertDontSee('Private Synthetic Catalog Entry');
     foreach ([$id, '999999999'] as $target) {
         $this->get(route('affiliations.show', $target))->assertForbidden()->assertDontSee('Private Synthetic Catalog Entry');
         $this->post(route('affiliations.update', $target), c01CatalogChangeInput())->assertForbidden();
@@ -610,6 +619,81 @@ test('catalog commands preserve users memberships grants scopes and earlier evid
     $this->assertSame($receipt, (array) DB::table('command_receipts')->where('id', $receipt['id'])->sole());
 });
 
+test('affiliation catalog search matches literal names and advisers within the selected status', function () {
+    c01CatalogFixture(['name' => 'Design 50% Guild!', 'adviser_or_head_name' => 'Nora_Cruz']);
+    c01CatalogFixture(['name' => 'Design 500 Guild', 'adviser_or_head_name' => 'NoraXCruz']);
+    c01CatalogFixture(['kind' => 'department', 'name' => 'Media Studies', 'adviser_or_head_name' => 'Nora_Cruz', 'active' => true]);
+    $this->actingAs(c01CatalogActor());
+
+    foreach (['eSiGn 50%', 'GuIlD!', 'oRa_cR'] as $search) {
+        $this->get(route('affiliations.index', ['q' => $search]))->assertOk()
+            ->assertSeeText('Design 50% Guild!')
+            ->assertViewHas('affiliations', fn ($rows) => $rows->pluck('name')->all() === ['Design 50% Guild!']);
+    }
+    $this->get(route('affiliations.index', ['state' => 'active', 'q' => 'oRa_cR']))->assertOk()
+        ->assertSeeText('Media Studies')
+        ->assertViewHas('affiliations', fn ($rows) => $rows->pluck('name')->all() === ['Media Studies']);
+    $this->get(route('affiliations.index', ['q' => str_repeat('z', 255)]))->assertOk()
+        ->assertViewHas('affiliations', fn ($rows) => $rows->isEmpty());
+    foreach ([['invalid'], str_repeat('z', 256)] as $search) {
+        $this->get(route('affiliations.index', ['q' => $search]))->assertUnprocessable();
+    }
+});
+
+test('affiliation catalog search keeps the filtered page through forms and their redirects', function (bool $creating) {
+    for ($i = 1; $i <= 20; $i++) {
+        c01CatalogFixture(['name' => "Outreach group {$i}", 'active' => true]);
+    }
+    $id = c01CatalogFixture(['name' => 'Media Society', 'adviser_or_head_name' => 'Outreach Adviser', 'active' => true]);
+    c01CatalogFixture(['name' => 'Unrelated active group', 'active' => true]);
+    c01CatalogFixture(['name' => 'Inactive outreach group']);
+
+    $filters = ['state' => 'active', 'q' => 'uTrEaCh'];
+    $first = $this->actingAs(c01CatalogActor())->get(route('affiliations.index', $filters))->assertOk()->assertDontSeeText('Media Society');
+    $next = $first->viewData('affiliations')->nextPageUrl();
+    $this->assertNotNull($next);
+    $first->assertSee($next);
+    parse_str(parse_url($next, PHP_URL_QUERY), $context);
+    $this->assertSame($filters['state'], $context['state'] ?? null);
+    $this->assertSame($filters['q'], $context['q'] ?? null);
+    $this->assertNotEmpty($context['cursor'] ?? null);
+    $second = $this->get($next)->assertOk()->assertSeeText('Media Society')
+        ->assertViewHas('affiliations', fn ($rows) => $rows->pluck('name')->all() === ['Media Society']);
+
+    $assertDestination = function (string $url, string $route) use ($context) {
+        $this->assertSame($route, strtok($url, '?'));
+        parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
+        $this->assertEquals($context, $query);
+    };
+    $linkTo = static fn (DOMXPath $page, string $route): string => $page->evaluate('string(//main//a[starts-with(@href, "'.$route.'?")]/@href)');
+    $formRoute = $creating ? route('affiliations.create') : route('affiliations.show', $id);
+    $list = c01CatalogMarkup($second->getContent());
+    $open = $linkTo($list, $formRoute);
+    $assertDestination($open, $formRoute);
+    $form = c01CatalogMarkup($this->get($open)->assertOk()->getContent());
+    $back = $linkTo($form, route('affiliations.index'));
+    $assertDestination($back, route('affiliations.index'));
+    $this->get($back)->assertOk()->assertSeeText('Media Society');
+
+    $postRoute = $creating ? route('affiliations.store') : route('affiliations.update', $id);
+    $forms = $form->query('//main//form[@method="post"]/@action');
+    $this->assertGreaterThan(0, $forms->length);
+    foreach ($forms as $action) {
+        $assertDestination($action->value, $postRoute);
+    }
+    $action = $forms->item(0)->value;
+    $input = $creating ? c01CatalogCreateInput() : c01CatalogChangeInput(['action' => 'deactivate']);
+    $invalid = $this->post($action, [...$input, 'reason' => ''])->assertSessionHasErrors('reason')->assertRedirect();
+    $assertDestination($invalid->headers->get('Location'), $formRoute);
+    $this->get($invalid->headers->get('Location'))->assertOk();
+    $saved = $this->post($action, $input)->assertSessionHasNoErrors()->assertRedirect();
+    $savedId = $creating ? DB::table('affiliations')->where('name', $input['name'])->soleValue('id') : $id;
+    $detail = $saved->headers->get('Location');
+    $assertDestination($detail, route('affiliations.show', $savedId));
+    $savedForm = c01CatalogMarkup($this->get($detail)->assertOk()->getContent());
+    $assertDestination($linkTo($savedForm, route('affiliations.index')), route('affiliations.index'));
+})->with(['create' => [true], 'change status' => [false]]);
+
 test('catalog pages escape display text bound listings and expose only supported filters', function () {
     $actor = c01CatalogActor();
     $id = c01CatalogFixture(['name' => '<script>alert("catalog")</script>', 'adviser_or_head_name' => '<img src=x onerror=alert(1)>']);
@@ -630,6 +714,56 @@ test('catalog pages escape display text bound listings and expose only supported
     $this->post(route('affiliations.update', '999999999'), c01CatalogChangeInput())->assertNotFound();
     $this->assertDatabaseCount('audit_events', 0);
 });
+
+test('saved affiliation confirmation names the created record and stays on its own detail page', function () {
+    $input = c01CatalogCreateInput();
+    $created = $this->actingAs(c01CatalogActor())->post(route('affiliations.store'), $input);
+    $id = (string) DB::table('affiliations')->sole()->id;
+    $show = route('affiliations.show', $id);
+    $created->assertRedirect($show)->assertSessionHas('status', 'affiliation-created')
+        ->assertSessionHas('affiliation_status_target', fn ($target) => $target === $id);
+    $cookie = config('session.cookie');
+    $page = $this->withCookie($cookie, $created->getCookie($cookie)->getValue())->get($show)->assertOk();
+    $markup = c01CatalogMarkup($page->getContent());
+    $this->assertSame($input['name'], $markup->evaluate('normalize-space(//main//h1)'));
+    $this->assertStringContainsString($input['name'].' was created.', $markup->evaluate('normalize-space(//main//*[@role="status"])'));
+    $this->assertCount(1, $markup->query('//details[not(@open)][.//input[@name="action" and @value="update"]]'));
+    $this->assertCount(1, $markup->query('//details[@open][.//input[@name="action" and @value="activate"]]'));
+
+    $this->post(route('affiliations.store'), $input)->assertRedirect($show)
+        ->assertSessionHas('status', 'affiliation-replayed')->assertSessionHas('affiliation_status_target', $id);
+    $this->post(route('affiliations.update', $id), c01CatalogChangeInput())->assertRedirect($show)
+        ->assertSessionHas('status', 'affiliation-recorded')->assertSessionHas('affiliation_status_target', $id);
+    $other = $this->get(route('affiliations.show', c01CatalogFixture()))->assertOk();
+    $this->assertCount(0, c01CatalogMarkup($other->getContent())->query('//main//*[@role="status"]'));
+});
+
+test('saved affiliation opens the failed action and retains its own reason and key', function (string $action) {
+    $id = c01CatalogFixture(['active' => true]);
+    $show = route('affiliations.show', $id);
+    $statePanel = '//details[.//input[@name="action" and @value="deactivate"]]';
+    $editPanel = '//details[.//input[@name="action" and @value="update"]]';
+    $page = $this->actingAs(c01CatalogActor())->get($show)->assertOk();
+    $markup = c01CatalogMarkup($page->getContent());
+    $this->assertCount(1, $markup->query($statePanel.'[not(@open)]'));
+    $this->assertCount(1, $markup->query($editPanel.'[not(@open)]'));
+
+    $input = c01CatalogChangeInput(['action' => $action, 'name' => 'Draft affiliation name']);
+    $failure = $this->post(route('affiliations.update', $id), $input)->assertRedirect($show)
+        ->assertSessionHasErrors($action === 'update' ? 'adviser_or_head_name' : 'name');
+    $cookie = config('session.cookie');
+    $page = $this->withCookie($cookie, $failure->getCookie($cookie)->getValue())->get($show)->assertOk();
+    $markup = c01CatalogMarkup($page->getContent());
+    $failed = $action === 'update' ? $editPanel : $statePanel;
+    $other = $action === 'update' ? $statePanel : $editPanel;
+    $this->assertCount(1, $markup->query($failed.'[@open]'));
+    $this->assertCount(1, $markup->query($other.'[not(@open)]'));
+    $this->assertSame($input['reason'], $markup->evaluate('string('.$failed.'//textarea[@name="reason"])'));
+    $this->assertSame($input['idempotency_key'], $markup->evaluate('string('.$failed.'//input[@name="idempotency_key"]/@value)'));
+    $this->assertNotSame($input['idempotency_key'], $markup->evaluate('string('.$other.'//input[@name="idempotency_key"]/@value)'));
+    $fresh = $this->get(route('affiliations.show', ['affiliation' => $id, 'fresh' => 1, 'edit' => 1]))->assertOk();
+    $this->assertCount(1, c01CatalogMarkup($fresh->getContent())->query($editPanel.'[@open]'));
+})->with(['update', 'deactivate']);
 
 test('validation redisplay retains the reviewed revision and activation key until a fresh review', function () {
     $actor = c01CatalogActor();

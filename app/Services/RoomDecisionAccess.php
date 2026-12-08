@@ -6,6 +6,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class RoomDecisionAccess
 {
@@ -30,18 +31,29 @@ class RoomDecisionAccess
         return $this->viewableRooms($actor)?->exists() ?? false;
     }
 
-    public static function requestsInState(Builder $resources, string $state, CarbonImmutable $now): Builder
+    public static function requestsInState(Builder $resources, string $state, CarbonImmutable $now, string $search = ''): Builder
     {
         $query = DB::table('reservation_groups')->whereIn('resource_id', $resources);
         $stamp = RoomBookingPolicy::stamp($now);
         if ($state === 'expired') {
             $query->where(fn ($q) => $q->where('decision_state', 'expired')
                 ->orWhere(fn ($q) => $q->where('decision_state', 'pending')->where('fixed_expiry', '<=', $stamp)));
-        } else {
+        } elseif ($state !== 'all') {
             $query->where('decision_state', $state);
             if ($state === 'pending') {
                 $query->where('fixed_expiry', '>', $stamp);
             }
+        }
+
+        if (Str::isUuid($search)) {
+            $query->where('public_reference', strtolower($search));
+        } elseif ($search !== '') {
+            $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $grammar = $query->getGrammar();
+            $resource = $grammar->wrap('snapshots->resource_label');
+            $requester = $grammar->wrap('snapshots->requester_name');
+            $query->whereRaw("(LOWER($resource) LIKE LOWER(?) ESCAPE '!' OR LOWER($requester) LIKE LOWER(?) ESCAPE '!')",
+                [$pattern, $pattern]);
         }
 
         return $query;

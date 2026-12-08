@@ -1,13 +1,13 @@
 <x-app-layout>
     @php
-        $pickerQuery = request()->only('users_cursor', 'affiliations_cursor');
+        $pickerQuery = [...$listContext, ...request()->only('users_cursor', 'affiliations_cursor')];
         if ($accountSearch !== '') {
             $pickerQuery['account_search'] = $accountSearch;
         }
     @endphp
     <div class="availability-page">
         <div class="availability-content mx-auto w-[min(70rem,calc(100%_-_clamp(2.25rem,10vw,8rem)))]">
-            <a class="availability-back" href="{{ route('memberships.index') }}"><span aria-hidden="true">←</span> {{ __('Back to memberships') }}</a>
+            <a class="availability-back" href="{{ route('memberships.index', $listQuery) }}"><span aria-hidden="true">←</span> {{ __('Back to memberships') }}</a>
             <h1>{{ __('Add membership') }}</h1>
             @if ($target === null || $affiliation === null)
                 <p class="availability-lead">{{ __('Choose an account and an active department or organization. A new membership starts pending.') }}</p>
@@ -59,7 +59,7 @@
                     <h2 id="choice-heading">{{ $choosingAccount ? __('Choose an account') : __('Choose an affiliation') }}</h2>
                     @if ($choosingAccount)
                         @php
-                            $searchContext = request()->only('affiliations_cursor');
+                            $searchContext = [...$listContext, ...request()->only('affiliations_cursor')];
                             if ($affiliation !== null) {
                                 $searchContext['affiliation_id'] = $affiliationId;
                             }
@@ -137,9 +137,9 @@
                     @elseif ((string) $affiliation->active !== '1')
                         <p class="availability-alert" role="alert">{{ __('This affiliation is inactive. Choose an active affiliation to add a membership.') }}</p>
                     @elseif ($openMembership !== null)
-                        <p class="availability-alert">{{ __('This account already has a pending or confirmed membership in this affiliation.') }} <a href="{{ route('memberships.show', ['membership' => $openMembership->id]) }}" class="font-semibold text-indigo-700 underline">{{ __('Review existing membership') }}</a></p>
+                        <p class="availability-alert">{{ __('This account already has a pending or confirmed membership in this affiliation.') }} <a href="{{ route('memberships.show', ['membership' => $openMembership->id, ...$listContext]) }}" class="font-semibold text-indigo-700 underline">{{ __('Review existing membership') }}</a></p>
                     @endif
-                    <form method="post" action="{{ route('memberships.store') }}" class="mt-4">
+                    <form method="post" action="{{ route('memberships.store', $listContext) }}" class="mt-4">
                         @csrf
                         <input type="hidden" name="user_id" value="{{ $userId }}">
                         <input type="hidden" name="affiliation_id" value="{{ $affiliationId }}">

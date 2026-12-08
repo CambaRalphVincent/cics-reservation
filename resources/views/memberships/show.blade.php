@@ -20,7 +20,7 @@
 
     <div class="availability-page">
         <div class="availability-content mx-auto w-[min(70rem,calc(100%_-_clamp(2.25rem,10vw,8rem)))]">
-            <a class="availability-back" href="{{ route('memberships.index', ['state' => $state === 'review' ? 'pending' : $state]) }}">
+            <a class="availability-back" href="{{ route('memberships.index', ['state' => $state === 'review' ? 'pending' : $state, ...$listQuery]) }}">
                 <span aria-hidden="true">←</span> {{ __('Back to memberships') }}
             </a>
 
@@ -88,7 +88,7 @@
                         @if ($state === 'withdrawn')
                             <p class="mt-3">{{ __('This membership is withdrawn. Rejoining requires a new pending membership and confirmation.') }}</p>
                             @if ((string) $affiliation->active === '1')
-                                <a href="{{ route('memberships.create', ['user_id' => $target->id, 'affiliation_id' => $affiliation->id, 'fresh' => 1]) }}" class="{{ $textLink }}">{{ __('Review a new membership for this account and affiliation') }}</a>
+                                <a href="{{ route('memberships.create', ['user_id' => $target->id, 'affiliation_id' => $affiliation->id, 'fresh' => 1, ...$listContext]) }}" class="{{ $textLink }}">{{ __('Review a new membership for this account and affiliation') }}</a>
                             @else
                                 <p class="mt-2">{{ __('The affiliation must be active before adding a new membership.') }}</p>
                             @endif
@@ -97,7 +97,7 @@
                         @endif
 
                         @if (in_array($state, ['pending', 'confirmed'], true) || $useOldInput)
-                            <form method="post" action="{{ route('memberships.update', ['membership' => $membership->id]) }}" class="mt-4 space-y-4">
+                            <form method="post" action="{{ route('memberships.update', ['membership' => $membership->id, ...$listContext]) }}" class="mt-4 space-y-4">
                                 @csrf
                                 <input type="hidden" name="user_id" value="{{ $userId }}">
                                 <input type="hidden" name="affiliation_id" value="{{ $affiliationId }}">
@@ -125,7 +125,7 @@
                         @endif
                     @endif
 
-                    <a href="{{ route('memberships.show', ['membership' => $membership->id, 'fresh' => 1]) }}" class="{{ $textLink }} mt-2 text-sm">{{ __('Reload current details and start a new review') }}</a>
+                    <a href="{{ route('memberships.show', ['membership' => $membership->id, 'fresh' => 1, ...$listContext]) }}" class="{{ $textLink }} mt-2 text-sm">{{ __('Reload current details and start a new review') }}</a>
                 </section>
             </div>
 
@@ -140,7 +140,7 @@
                                 @if ((string) $entry->id === (string) $membership->id)
                                     <span class="text-sm text-gray-600">{{ __('Current record') }}</span>
                                 @else
-                                    <a href="{{ route('memberships.show', ['membership' => $entry->id]) }}" class="{{ $textLink }} text-sm">{{ __('Review record') }}</a>
+                                    <a href="{{ route('memberships.show', ['membership' => $entry->id, ...$listContext]) }}" class="{{ $textLink }} text-sm">{{ __('Review record') }}</a>
                                 @endif
                             </div>
                             <dl class="grid gap-x-4 gap-y-2 sm:grid-cols-3 [&_dt]:text-sm [&_dt]:text-gray-600 [&_dd]:break-words">

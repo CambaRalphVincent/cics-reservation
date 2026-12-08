@@ -46,7 +46,7 @@ class EquipmentReservationController extends ReservationFormController
         return response()->view('equipment-reservations.availability', [
             'resources' => $selectedResource === null ? $this->availabilityPage('equipment', $equipmentSearch, $cursor, 'equipment_cursor') : null,
             'selectedResource' => $selectedResource, 'equipmentSearch' => $equipmentSearch,
-            'canStartRequest' => $selectedResource !== null && $this->canStartRequest($request->user()),
+            'canStartRequest' => $selectedResource !== null && $request->user()->canStartReservation(),
             'week' => $week, 'interval' => $interval, 'draft' => $draft, 'failure' => $errors,
         ], $status);
     }

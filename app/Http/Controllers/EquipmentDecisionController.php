@@ -15,25 +15,13 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class EquipmentDecisionController extends ReservationFormController
 {
-    private const STATES = ['pending', 'approved', 'rejected', 'cancelled', 'expired'];
-
     private const SESSION_KEY = 'equipment_decision_failed';
 
     public function __construct(private EquipmentDecisionAccess $access) {}
 
     public function index(Request $request)
     {
-        $pools = $this->access->viewablePools($request->user());
-        abort_unless($pools !== null && (clone $pools)->exists(), 403);
-        $state = $request->query('state', 'pending');
-        abort_unless(in_array($state, self::STATES, true), 422);
-
-        $query = RoomDecisionAccess::requestsInState($pools, $state, CarbonImmutable::now('UTC'));
-
-        return view('room-decisions.index', ['decisionKind' => 'equipment', 'state' => $state, 'states' => self::STATES,
-            'requests' => $query->orderBy('id')->cursorPaginate(20, ['id', 'public_reference', 'snapshots', 'fixed_expiry'],
-                'cursor', $this->cursor($request))->withQueryString(),
-        ]);
+        return $this->decisionQueue($request, $this->access->viewablePools($request->user()), 'equipment');
     }
 
     public function show(Request $request, string $reservation)
@@ -119,6 +107,8 @@ class EquipmentDecisionController extends ReservationFormController
                 && $state === 'pending' && $occurrences->count() === 1,
             'stale' => $stale, 'failure' => $failed['errors'] ?? [], 'form' => $form,
             'revisionFields' => array_keys($current),
+            'queueFilters' => $this->decisionQueueFilters($request, $state),
+            'queueCursor' => $this->cursor($request, 'queue_cursor')?->encode(),
             'history' => RoomReservationHistory::query($id)->cursorPaginate(20, ['*'], 'cursor',
                 $this->cursor($request))->withQueryString(),
         ];

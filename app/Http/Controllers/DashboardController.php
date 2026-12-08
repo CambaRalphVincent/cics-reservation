@@ -38,9 +38,16 @@ class DashboardController extends Controller
             $queues['staff.equipment-releases.index'] = $equipment->pickupQueue($actor, $scope, 'due', $now)->count();
         }
 
+        $staffTools = array_map(static fn (array $section) => array_diff_key($section, $queues), $staffSections);
+        $requestQueuesOnly = $queues !== [] && array_diff(array_keys($queues), [
+            'staff.room-decisions.index', 'staff.equipment-decisions.index',
+        ]) === [];
+
         return view('dashboard', [
             'actor' => $actor,
             'staffSections' => $staffSections,
+            'staffTools' => array_filter($staffTools),
+            'requestQueuesOnly' => $requestQueuesOnly,
             'queues' => $queues,
             'queueLabels' => $links,
             'queueFilters' => ['eligibility.index' => ['state' => 'ready'], 'staff.equipment-releases.index' => ['window' => 'due']],
