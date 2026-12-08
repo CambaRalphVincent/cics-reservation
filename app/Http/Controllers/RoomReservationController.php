@@ -8,6 +8,7 @@ use App\Services\RoomReservationHistory;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -15,6 +16,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class RoomReservationController extends ReservationFormController
 {
+    private const DRAFT_FIELDS = ['resource_id', 'user_affiliation_id', 'date', 'start_time', 'end_time', 'purpose'];
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -28,20 +31,30 @@ class RoomReservationController extends ReservationFormController
 
     public function create(Request $request)
     {
-        return view('reservations.create', $this->choices($request, 'room'));
+        $roomSearch = $this->pickerSearch($request, 'room_search', self::DRAFT_FIELDS);
+
+        return view('reservations.create', $this->roomForm($request, $roomSearch));
+    }
+
+    private function roomForm(Request $request, string $roomSearch = ''): array
+    {
+        $draft = $request->isMethod('post')
+            ? Arr::only($request->post(), self::DRAFT_FIELDS)
+            : Arr::only($request->old(), self::DRAFT_FIELDS) + $request->only(['resource_id', 'user_affiliation_id']);
+
+        return [...$this->choices($request, 'room', $roomSearch, $draft), 'draft' => $draft, 'roomSearch' => $roomSearch];
     }
 
     public function preview(Request $request, RoomReservationService $service)
     {
         try {
-            $preview = $service->preview($request->user(), $request->except('_token'));
+            $preview = $service->preview($request->user(), $request->except('_token', 'room_search'));
         } catch (HttpExceptionInterface $exception) {
             if ($exception->getStatusCode() !== 409) {
                 throw $exception;
             }
 
-            return response()->view('reservations.create', [...$this->choices($request, 'room'),
-                'draft' => $request->only(['resource_id', 'user_affiliation_id', 'date', 'start_time', 'end_time', 'purpose']),
+            return response()->view('reservations.create', [...$this->roomForm($request),
                 'failure' => [$exception->getMessage()],
             ], 409);
         }

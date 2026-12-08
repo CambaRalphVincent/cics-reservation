@@ -186,7 +186,11 @@ class EquipmentReservationTest extends TestCase
         DB::table('terms')->where('id', $f['term'])->update(['active_import_id' => null]);
         $before = Rooms::state();
         $this->actingAs($f['requester'])->get(route('equipment-reservations.create'))->assertOk();
-        $review = $this->post(route('equipment-reservations.preview'), $f['equipment_input'])
+        $invalid = $this->post(route('equipment-reservations.preview'), [
+            ...$f['equipment_input'], 'picker' => 'search', 'equipment_search' => 'camera',
+        ])->assertUnprocessable()->assertViewIs('equipment-reservations.create')->assertViewHas('equipmentSearch', 'camera');
+        $this->assertEquipmentDraft($invalid->getContent(), $f['equipment_input']);
+        $review = $this->post(route('equipment-reservations.preview'), [...$f['equipment_input'], 'equipment_search' => 'camera'])
             ->assertOk()->assertSee($f['equipment_input']['purpose']);
         $this->assertSame($before, Rooms::state());
         $data = $review->viewData('preview');
@@ -331,6 +335,82 @@ class EquipmentReservationTest extends TestCase
         $this->assertEquals($token, DB::table('reference_tokens')->sole());
     }
 
+    public function test_equipment_request_picker_searches_and_pages_without_losing_an_incomplete_draft(): void
+    {
+        $f = Equipment::make();
+        $equipment = ['kind' => 'equipment', 'total_qty' => 5, 'unavailable_on_hand' => 0];
+        $catalog = [];
+        foreach (range(1, 20) as $number) {
+            $catalog[] = [...$equipment, 'label' => "Field lens {$number}"];
+        }
+        DB::table('resources')->insert($catalog);
+        $target = (string) DB::table('resources')->insertGetId([...$equipment, 'label' => 'Field lens 21']);
+
+        $url = route('equipment-reservations.create');
+        $this->actingAs($f['requester']);
+        $before = Rooms::state();
+        $prefill = [...$f['window'], 'resource_id' => $target];
+        $entry = $this->get(route('equipment-reservations.create', $prefill))->assertOk();
+        $this->assertEquipmentDraft($entry->getContent(), $prefill);
+
+        $draft = [...$f['equipment_input'], 'due_time' => '', 'purpose' => 'Synthetic lenses for <rehearsal> & review'];
+        $search = $this->post($url, [...$draft, 'picker' => 'search', 'equipment_search' => 'field LENS'])
+            ->assertOk()->assertSeeText('Field lens 1')->assertDontSeeText('Field lens 21');
+        $this->assertEquipmentDraft($search->getContent(), $draft);
+        $markup = $this->htmlXPath($search->getContent());
+        $next = $markup->evaluate('string(//button[contains(@formaction, "equipment_cursor=")]/@formaction)');
+        $this->assertNotSame('', $next);
+        parse_str(parse_url($next, PHP_URL_QUERY), $query);
+        $this->assertSame('field LENS', $query['q']);
+        $this->assertSame([], array_intersect_key($query, $draft));
+
+        $second = $this->post($next, $draft)->assertOk()->assertSeeText('Field lens 21')->assertDontSeeText('Field lens 1');
+        $this->assertEquipmentDraft($second->getContent(), $draft);
+        $draft['resource_id'] = $target;
+        $draft['due_time'] = '15:45';
+        $clear = $this->post($url, [...$draft, 'picker' => 'clear', 'equipment_search' => 'field LENS'])
+            ->assertOk()->assertSeeText('Synthetic camera pool');
+        $this->assertEquipmentDraft($clear->getContent(), $draft);
+        $this->assertSame($before, Rooms::state());
+    }
+
+    public function test_equipment_request_picker_pages_only_the_requesters_confirmed_affiliations(): void
+    {
+        $f = Equipment::make();
+        [, $otherMembership] = Rooms::additionalRequester($f['reviewer'], $f['affiliation']);
+        foreach (range(1, 20) as $number) {
+            $name = "Synthetic Club {$number}";
+            $affiliation = DB::table('affiliations')->insertGetId([
+                'name' => $name, 'normalized_name' => strtolower($name), 'kind' => 'organization',
+                'adviser_or_head_name' => 'Synthetic Adviser', 'active' => true,
+            ]);
+            DB::table('user_affiliations')->insert([
+                'user_id' => $f['requester']->id, 'affiliation_id' => $affiliation,
+                'confirmed_by' => $f['reviewer']->id, 'confirmed_at' => now(),
+            ]);
+        }
+
+        $url = route('equipment-reservations.create');
+        $draft = $f['equipment_input'];
+        $page = $this->actingAs($f['requester'])->post($url, [...$draft, 'picker' => 'search', 'equipment_search' => 'camera'])
+            ->assertOk()->assertDontSeeText('Synthetic Club 20');
+        $form = $this->htmlXPath($page->getContent());
+        $next = $form->evaluate('string(//button[contains(@formaction, "memberships_cursor=")]/@formaction)');
+        $this->assertNotSame('', $next);
+        $second = $this->post($next, $draft)->assertOk()->assertSeeText('Synthetic Club 20');
+        $this->assertEquipmentDraft($second->getContent(), $draft);
+        $form = $this->htmlXPath($second->getContent());
+        foreach ($form->query('//button/@formaction | //form/@action') as $action) {
+            parse_str(parse_url($action->value, PHP_URL_QUERY) ?: '', $query);
+            $this->assertSame([], array_intersect_key($query, $draft));
+        }
+
+        $foreign = $this->post($url, [...$draft, 'user_affiliation_id' => $otherMembership])->assertOk();
+        $this->assertNull($foreign->viewData('selectedMembership'));
+        $form = $this->htmlXPath($foreign->getContent());
+        $this->assertCount(0, $form->query("//select[@name='user_affiliation_id']//option[@value='{$otherMembership}']"));
+    }
+
     public function test_equipment_availability_picker_keeps_the_pool_and_checked_dates_in_context(): void
     {
         $f = Equipment::make();
@@ -471,7 +551,7 @@ class EquipmentReservationTest extends TestCase
         foreach (['availability.equipment', 'equipment-reservations.create'] as $route) {
             $this->get(route($route))->assertRedirect(route('login'));
         }
-        foreach (['equipment-reservations.preview', 'equipment-reservations.store'] as $route) {
+        foreach (['equipment-reservations.create', 'equipment-reservations.preview', 'equipment-reservations.store'] as $route) {
             $this->post(route($route), $f['equipment_input'])->assertRedirect(route('login'));
         }
         $result = $this->service()->submit($f['requester'], Equipment::command($f));
@@ -482,6 +562,8 @@ class EquipmentReservationTest extends TestCase
             ->assertDontSee($result['public_reference'])->assertDontSee($f['requester']->email)->assertDontSee($f['equipment_input']['purpose']);
         $page->assertSeeText('2 units available')->assertDontSee(route('equipment-reservations.create'));
         $this->assertEquals(2, $page->viewData('interval')['available_qty']);
+        $this->post(route('equipment-reservations.create'), ['picker' => 'search', 'equipment_search' => 'camera'])
+            ->assertRedirect(route('verification.notice'));
         $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('verification.notice'));
         $this->assertHttpError(403, fn () => $this->service()->submit($other, $command));
         $this->assertDatabaseCount('reservation_groups', 1);
@@ -813,6 +895,20 @@ class EquipmentReservationTest extends TestCase
         $this->get(route('staff.room-decisions.show', $saved['group_id']))->assertNotFound();
         $this->post(route('staff.room-decisions.update', $saved['group_id']), RoomDecisionFixtures::command())->assertNotFound();
         $this->assertSame($before, Rooms::state());
+    }
+
+    private function assertEquipmentDraft(string $html, array $expected): void
+    {
+        $form = $this->htmlXPath($html);
+        foreach ($expected as $name => $value) {
+            $field = match ($name) {
+                'resource_id', 'user_affiliation_id' => "//select[@name='{$name}']//option[@selected]/@value",
+                'purpose' => "//textarea[@name='purpose']",
+                default => "//input[@name='{$name}']/@value",
+            };
+            $this->assertCount(1, $form->query($field), $name);
+            $this->assertSame($value, $form->evaluate("string({$field})"), $name);
+        }
     }
 
     private function htmlXPath(string $html): DOMXPath

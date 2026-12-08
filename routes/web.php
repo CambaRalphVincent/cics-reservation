@@ -102,7 +102,7 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:availability-read')->name('availability.rooms');
     Route::get('/availability/equipment', [EquipmentReservationController::class, 'availability'])
         ->middleware('throttle:availability-read')->name('availability.equipment');
-    Route::get('/reservations/equipment/create', [EquipmentReservationController::class, 'create'])
+    Route::match(['get', 'post'], '/reservations/equipment/create', [EquipmentReservationController::class, 'create'])
         ->middleware(['verified', 'throttle:reservation-read'])->name('equipment-reservations.create');
     Route::post('/reservations/equipment/preview', [EquipmentReservationController::class, 'preview'])
         ->middleware(['verified', 'throttle:reservation-write'])->name('equipment-reservations.preview');
@@ -110,7 +110,7 @@ Route::middleware('auth')->group(function () {
         ->middleware(['verified', 'throttle:reservation-write'])->name('equipment-reservations.store');
     Route::get('/reservations', [RoomReservationController::class, 'index'])
         ->middleware('throttle:reservation-read')->name('reservations.index');
-    Route::get('/reservations/create', [RoomReservationController::class, 'create'])
+    Route::match(['get', 'post'], '/reservations/create', [RoomReservationController::class, 'create'])
         ->middleware(['verified', 'throttle:reservation-read'])->name('reservations.create');
     Route::post('/reservations/preview', [RoomReservationController::class, 'preview'])
         ->middleware(['verified', 'throttle:reservation-write'])->name('reservations.preview');
