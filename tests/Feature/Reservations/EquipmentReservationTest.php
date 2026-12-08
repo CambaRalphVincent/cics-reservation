@@ -875,8 +875,11 @@ class EquipmentReservationTest extends TestCase
         $f = Equipment::make();
         $result = $this->service()->submit($f['requester'], Equipment::command($f));
         DB::table('user_affiliations')->where('id', $f['membership'])->update(['withdrawn_at' => now()->utc()]);
+        $this->actingAs($f['requester'])->get(route('reservations.cancel-preview', $result['group_id']))->assertOk()
+            ->assertSeeTextInOrder(['Synthetic camera pool', '3 units', 'Pick up', '10:15 AM', 'Return by', '11:15 AM'])
+            ->assertSeeText($result['public_reference'])->assertSeeText('Keep request');
         $cancel = ['expected_version' => '0', 'idempotency_key' => (string) Str::uuid(), 'reason' => 'No longer needed.'];
-        $this->actingAs($f['requester'])->post(route('reservations.cancel', $result['group_id']), $cancel)
+        $this->post(route('reservations.cancel', $result['group_id']), $cancel)
             ->assertRedirect(route('reservations.show', $result['group_id']));
         $this->assertDatabaseHas('reservation_groups', ['id' => $result['group_id'], 'decision_state' => 'cancelled']);
         $this->assertDatabaseHas('reservation_occurrences', ['group_id' => $result['group_id'], 'state' => 'cancelled']);

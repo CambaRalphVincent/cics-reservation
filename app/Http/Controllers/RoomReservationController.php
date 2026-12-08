@@ -49,6 +49,8 @@ class RoomReservationController extends ReservationFormController
     {
         try {
             $preview = $service->preview($request->user(), $request->except('_token', 'room_search'));
+        } catch (ValidationException $exception) {
+            throw $exception->redirectTo(route('reservations.create'));
         } catch (HttpExceptionInterface $exception) {
             if ($exception->getStatusCode() !== 409) {
                 throw $exception;
@@ -88,7 +90,7 @@ class RoomReservationController extends ReservationFormController
         }
 
         return redirect()->route('reservations.show', ['reservation' => $result['group_id']])
-            ->with('status', $result['replayed'] ? 'Your previous submission was retrieved.' : 'Your room request is pending. It is not approved yet.');
+            ->with('status', $result['replayed'] ? 'Your previous submission was retrieved.' : 'Room request submitted.');
     }
 
     public function show(Request $request, string $reservation)
@@ -132,8 +134,12 @@ class RoomReservationController extends ReservationFormController
         $value = static fn (string $key, string $default = ''): string => $useFailed
             ? (isset($input[$key]) && is_string($input[$key]) ? $input[$key] : '') : $default;
 
-        return view('reservations.cancel', [...$data, 'expectedVersion' => $value('expected_version', (string) $data['reservation']->version),
+        $expectedVersion = $value('expected_version', (string) $data['reservation']->version);
+
+        return view('reservations.cancel', [...$data, 'expectedVersion' => $expectedVersion,
             'reason' => $value('reason'), 'idempotencyKey' => $value('idempotency_key', (string) Str::uuid()),
+            'requiresFreshReview' => $expectedVersion !== (string) $data['reservation']->version
+                || ($useFailed && ($failed['requires_fresh_review'] ?? true)),
             'failure' => $useFailed ? $failed['errors'] : []]);
     }
 
@@ -146,8 +152,13 @@ class RoomReservationController extends ReservationFormController
             if (! in_array($status, [409, 422], true)) {
                 throw $exception;
             }
-            $errors = $exception instanceof ValidationException ? array_merge(...array_values($exception->errors())) : [$exception->getMessage()];
-            $request->session()->put('room_cancellation_failed', ['target' => $reservation, 'input' => $request->except('_token'), 'errors' => $errors]);
+            $fieldErrors = $exception instanceof ValidationException ? $exception->errors() : [];
+            $request->session()->put('room_cancellation_failed', [
+                'target' => $reservation,
+                'input' => $request->except('_token'),
+                'errors' => $exception instanceof ValidationException ? array_merge(...array_values($fieldErrors)) : [$exception->getMessage()],
+                'requires_fresh_review' => $status === 409 || isset($fieldErrors['expected_version']) || isset($fieldErrors['idempotency_key']),
+            ]);
             $view = $this->cancelPreview($request, $reservation);
 
             return response()->view('reservations.cancel', $view->getData(), $status);

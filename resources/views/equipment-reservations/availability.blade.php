@@ -79,7 +79,7 @@
                             <p>{{ $pickup->format('l, F j, Y') }} · {{ $pickup->format('g:i A') }} {{ __('to') }} {{ $due->format('g:i A') }} {{ __('(Manila).') }}</p>
                         @else
                             <p>{{ __('Pickup') }} · {{ $pickup->format('l, F j, Y \a\t g:i A') }} {{ __('(Manila).') }}</p>
-                            <p>{{ __('Return due') }} · {{ $due->format('l, F j, Y \a\t g:i A') }} {{ __('(Manila).') }}</p>
+                            <p>{{ __('Return by') }} · {{ $due->format('l, F j, Y \a\t g:i A') }} {{ __('(Manila).') }}</p>
                         @endif
                         @if ($interval['shortage'])
                             <p><strong>{{ __('Stock shortage') }}</strong> · {{ __('Existing commitments exceed stock during these dates.') }}</p>
