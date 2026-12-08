@@ -92,7 +92,10 @@ class EquipmentNoShowTest extends TestCase
         $this->assertDatabaseCount('equipment_no_shows', 0);
 
         $this->atPickup($cutoff);
-        $this->get($queue)->assertOk()->assertSee($f['reference']);
+        $localCutoff = CarbonImmutable::parse('2026-11-27 '.$cutoff, 'Asia/Manila');
+        $this->get($queue)->assertOk()->assertSee($f['reference'])
+            ->assertSeeText('Pickup window (Manila time)')->assertSeeText($localCutoff->format('g:i A'))
+            ->assertSee('datetime="'.$localCutoff->toAtomString().'"', false)->assertSeeText('Pickup window closed');
         $this->get($show)->assertOk()->assertSee('name="reason"', false);
         $this->post($store, Equipment::noShowCommand())->assertRedirect($show);
         $this->assertDatabaseCount('equipment_no_shows', 1);
