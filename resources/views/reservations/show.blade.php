@@ -1,6 +1,13 @@
 @php
-    $manila = static fn ($time, $format = 'd M Y H:i') => \App\Services\RoomBookingPolicy::utc($time)->setTimezone('Asia/Manila')->format($format);
+    $manilaTime = static fn ($time) => \App\Services\RoomBookingPolicy::utc($time)->setTimezone('Asia/Manila');
+    $manila = static fn ($time, $format = 'd M Y H:i') => $manilaTime($time)->format($format);
     $reservationLabel = static fn ($value) => $value === 'pending' ? __('Pending approval') : __(ucfirst($value));
+    $occurrenceLabel = static function (string $value) use ($occurrences, $state, $reservationLabel): ?string {
+        $effective = $value === 'pending' && $state === 'expired' ? 'expired' : $value;
+
+        return $occurrences->count() > 1 || $effective !== $state ? $reservationLabel($effective) : null;
+    };
+    $requestedUnits = $isEquipment ? trans_choice(':count unit|:count units', (int) $reservation->requested_qty) : null;
     $decisionColor = match ($state) {
         'approved' => 'bg-green-100 text-green-900',
         'pending' => 'bg-amber-100 text-amber-900',
@@ -30,15 +37,67 @@
         <div class="mt-4 grid items-start gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
             <div class="min-w-0 space-y-6 lg:col-span-2">
                 <section aria-labelledby="request-details" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-                    <div class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 px-5 py-5 sm:px-6">
-                        <div class="min-w-0">
-                            <h2 id="request-details" class="break-words text-2xl font-semibold text-gray-900">{{ $snapshots['resource_label'] }}</h2>
-                            <p class="mt-1 break-words text-sm text-gray-600">{{ $snapshots['affiliation_name'] }}</p>
+                    <div class="border-b border-gray-200 px-5 py-5 sm:px-6">
+                        <div @class(['flex flex-wrap gap-x-4 gap-y-2', 'items-center' => $isEquipment, 'items-start justify-between' => ! $isEquipment])>
+                            <h2 id="request-details" @class(['min-w-0 break-words text-2xl font-semibold text-gray-900', 'w-full' => $isEquipment])>
+                                {{ $snapshots['resource_label'] }}
+                                @if ($isEquipment)
+                                    <span class="inline-block text-lg font-medium"><span aria-hidden="true">·</span> {{ __(':quantity requested', ['quantity' => $requestedUnits]) }}</span>
+                                @endif
+                            </h2>
+                            <dl class="flex flex-wrap items-center gap-2">
+                                <dt @class(['sr-only' => ! $isEquipment, 'text-sm font-medium text-gray-600' => $isEquipment])>{{ __('Reservation status') }}</dt>
+                                <dd class="inline-block rounded-full px-3 py-1 text-sm font-semibold {{ $decisionColor }}">{{ $reservationLabel($state) }}</dd>
+                            </dl>
+                            @if ($isEquipment)
+                                <p class="min-w-0 break-words text-sm text-gray-600">{{ $snapshots['affiliation_name'] }}</p>
+                            @endif
                         </div>
-                        <dl>
-                            <dt class="text-sm font-medium text-gray-600">{{ __('Reservation status') }}</dt>
-                            <dd class="mt-1 inline-block rounded-full px-3 py-1 text-sm font-semibold {{ $decisionColor }}">{{ $reservationLabel($state) }}</dd>
-                        </dl>
+                        @if ($isEquipment)
+                            <h3 id="equipment-schedule" class="mt-4 text-sm font-semibold text-gray-700">{{ __('Schedule (Manila time)') }}</h3>
+                            <ul aria-labelledby="equipment-schedule" class="mt-1 divide-y divide-gray-200">
+                                @foreach ($occurrences as $occurrence)
+                                    <li class="py-2">
+                                        @if ($label = $occurrenceLabel($occurrence->state))
+                                            <p class="mb-2 text-sm font-semibold">{{ __('Occurrence :number', ['number' => $occurrence->sequence]) }} · {{ $label }}</p>
+                                        @endif
+                                        <dl class="grid gap-3 sm:grid-cols-2 sm:gap-4">
+                                            @foreach ([__('Pick up') => $manilaTime($occurrence->starts_at), __('Return by') => $manilaTime($occurrence->ends_at)] as $handoff => $moment)
+                                                <div>
+                                                    <dt class="text-sm font-medium text-gray-600">{{ $handoff }}</dt>
+                                                    <dd class="mt-1 font-medium text-gray-900"><time datetime="{{ $moment->toAtomString() }}">{{ $moment->format('l, j M Y · g:i A') }}</time></dd>
+                                                </div>
+                                            @endforeach
+                                        </dl>
+                                    </li>
+                                @endforeach
+                            </ul>
+                            @if ($state === 'pending')
+                                <p class="mt-2 text-sm text-gray-700">{{ __('If your request is still pending at pickup time, your hold on :quantity expires.', ['quantity' => $requestedUnits]) }}</p>
+                            @endif
+                        @else
+                            <ul aria-label="{{ __('Room schedule') }}" class="mt-2 space-y-2 text-base font-medium text-gray-900">
+                                @foreach ($occurrences as $occurrence)
+                                    @php
+                                        $start = $manilaTime($occurrence->starts_at);
+                                        $end = $manilaTime($occurrence->ends_at);
+                                    @endphp
+                                    <li>
+                                        @if ($occurrences->count() > 1)<span class="font-semibold">{{ __('Occurrence :number', ['number' => $occurrence->sequence]) }} · </span>@endif
+                                        <time datetime="{{ $start->toDateString() }}">{{ $start->format('l, j M Y') }}</time> ·
+                                        <span class="inline-block"><time datetime="{{ $start->toAtomString() }}">{{ $start->format('g:i A') }}</time> – <time datetime="{{ $end->toAtomString() }}">{{ $end->format('g:i A') }}</time></span>
+                                        <span class="inline-block text-sm font-normal text-gray-600">{{ __('(Manila time)') }}</span>
+                                        @if ($label = $occurrenceLabel($occurrence->state))
+                                            <span class="text-sm text-gray-600">· {{ $label }}</span>
+                                        @endif
+                                    </li>
+                                @endforeach
+                            </ul>
+                            <p class="mt-1 break-words text-sm text-gray-600">{{ $snapshots['affiliation_name'] }}</p>
+                            @if ($state === 'pending')
+                                <p class="mt-3 text-sm text-gray-700">{{ __('If your request is still pending when the booking starts, the room hold expires.') }}</p>
+                            @endif
+                        @endif
                     </div>
                     <div class="space-y-5 px-5 py-5 sm:px-6">
                         <dl class="grid gap-4 text-sm sm:grid-cols-2">
@@ -46,34 +105,11 @@
                                 <dt class="font-medium text-gray-600">{{ __('Reference') }}</dt>
                                 <dd class="mt-1 break-all font-mono text-gray-900">{{ $reservation->public_reference }}</dd>
                             </div>
-                            @if ($isEquipment)
-                                <div>
-                                    <dt class="font-medium text-gray-600">{{ __('Requested quantity') }}</dt>
-                                    <dd class="mt-1">{{ $reservation->requested_qty }}</dd>
-                                </div>
-                            @endif
                             <div class="sm:col-span-2">
                                 <dt class="font-medium text-gray-600">{{ __('Purpose') }}</dt>
                                 <dd class="mt-1 whitespace-pre-wrap break-words">{{ $reservation->purpose }}</dd>
                             </div>
                         </dl>
-                        <div>
-                            <h3 class="text-sm font-semibold text-gray-700">{{ $isEquipment ? __('Pickup and return due (Manila)') : __('Schedule (Manila)') }}</h3>
-                            <ul class="mt-2 divide-y divide-gray-200 rounded-lg bg-gray-50 px-3">
-                                @foreach ($occurrences as $occurrence)
-                                    <li class="py-2 text-sm">
-                                        @if ($occurrences->count() > 1)<span class="font-semibold">{{ __('Occurrence :number', ['number' => $occurrence->sequence]) }} · </span>@endif
-                                        {{ $manila($occurrence->starts_at) }} – {{ $manila($occurrence->ends_at, $isEquipment ? 'd M Y H:i' : 'H:i') }}
-                                        @php
-                                            $occurrenceState = $occurrence->state === 'pending' && $state === 'expired' ? 'expired' : $occurrence->state;
-                                        @endphp
-                                        @if ($occurrences->count() > 1 || $occurrenceState !== $state)
-                                            <span class="text-gray-600">· {{ $reservationLabel($occurrenceState) }}</span>
-                                        @endif
-                                    </li>
-                                @endforeach
-                            </ul>
-                        </div>
                         <div class="flex flex-wrap items-center gap-4">
                             <a class="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 focus-visible:outline-offset-2" href="{{ route('reservations.letter', ['reservation' => $reservation->id]) }}">{{ __('View printable letter') }}</a>
                             @if ($canCancel)

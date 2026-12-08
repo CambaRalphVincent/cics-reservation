@@ -36,7 +36,13 @@
 
             <form method="post" action="{{ route('reservations.preview') }}" class="mt-7">
                 @csrf
-                <div class="grid gap-8 lg:grid-cols-2 lg:gap-12">
+                <div id="room-filing-deadline" class="border-l-2 border-indigo-700 bg-indigo-50 px-4 py-3">
+                    <p class="font-semibold">{{ __('Request your room at least 3 working days in advance') }}</p>
+                    <p class="mt-1 text-sm text-stone-700">{{ __('Count back from your booking date, skipping weekends and holidays. Submit by 5:00 PM Manila time on the third working day.') }}</p>
+                    <p class="mt-1 text-sm text-stone-700">{{ __('For example, in a week without holidays, submit by Tuesday at 5:00 PM for a Friday booking.') }}</p>
+                </div>
+
+                <div class="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-12">
                     <section aria-labelledby="room-affiliation-heading" class="min-w-0 border-t border-[#d8d8cf] pt-5">
                         <h2 id="room-affiliation-heading">{{ __('Room and affiliation') }}</h2>
                         <div id="room-choice" class="mt-5">
@@ -54,9 +60,6 @@
 
                         <div class="mt-4">
                             <label for="resource_id" class="block font-semibold">{{ __('Room') }}</label>
-                            @if ($roomSearch !== '' && $resources->isNotEmpty())
-                                <p id="room-matches" class="mt-1 text-sm text-stone-600">{{ trans_choice('1 matching room on this page.|:count matching rooms on this page.', $resources->count()) }}</p>
-                            @endif
                             <select id="resource_id" name="resource_id" required class="{{ $controlClass }}" @if ($roomSearch !== '' && $resources->isNotEmpty()) aria-describedby="room-matches" @endif @if ($errors->has('resource_id')) aria-invalid="true" @endif>
                                 <option value="">{{ __('Choose a room') }}</option>
                                 @if ($selectedResource && ! $resources->getCollection()->contains('id', $selectedResource->id))
@@ -68,6 +71,9 @@
                                     <option value="{{ $room->id }}" @selected((string) $selectedResource?->id === (string) $room->id)>{{ $room->label }}</option>
                                 @endforeach
                             </select>
+                            @if ($roomSearch !== '' && $resources->isNotEmpty())
+                                <p id="room-matches" class="mt-1 text-sm text-stone-600">{{ trans_choice('1 matching room on this page.|:count matching rooms on this page.', $resources->count()) }}</p>
+                            @endif
                             @if ($resources->isEmpty())
                                 <p class="mt-2 text-sm text-stone-700">{{ $roomSearch === '' ? __('No active rooms on this page.') : __('No rooms match your search.') }}</p>
                             @endif
@@ -113,9 +119,11 @@
                     <section aria-labelledby="schedule-heading" class="min-w-0 border-t border-[#d8d8cf] pt-5">
                         <h2 id="schedule-heading">{{ __('Schedule (Manila time)') }}</h2>
                         <div class="mt-5">
-                            <label for="date" class="block font-semibold">{{ __('Date') }}</label>
-                            <input type="date" id="date" name="date" value="{{ $field('date') }}" required aria-describedby="room-days" class="{{ $controlClass }}" @if ($errors->has('date')) aria-invalid="true" @endif>
-                            <p id="room-days" class="mt-2 text-sm text-stone-600">{{ __('Choose one date, Monday through Saturday.') }}</p>
+                            <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                                <label for="date" class="font-semibold">{{ __('Date') }}</label>
+                                <span id="room-days" class="text-sm text-stone-600">{{ __('Monday through Saturday') }}</span>
+                            </div>
+                            <input type="date" id="date" name="date" value="{{ $field('date') }}" required aria-describedby="room-days room-filing-deadline" class="{{ $controlClass }}" @if ($errors->has('date')) aria-invalid="true" @endif>
                         </div>
                         <div class="mt-4 grid gap-4 sm:grid-cols-2">
                             @foreach (['start_time' => __('Start time'), 'end_time' => __('End time')] as $name => $label)
@@ -127,19 +135,15 @@
                             @endforeach
                         </div>
                         <p id="room-hours" class="mt-2 text-sm text-stone-600">{{ __('Choose times between 7:00 AM and 7:00 PM, in 30-minute steps. A request can last up to eight hours.') }}</p>
-                        <div class="mt-5 border-l-2 border-indigo-700 pl-4">
-                            <p class="font-semibold">{{ __('Filing deadline') }}</p>
-                            <p class="mt-1 text-sm text-stone-700">{{ __('Submit by 5:00 PM on the third working day before your booking. Count Monday through Friday and skip holidays.') }}</p>
-                        </div>
                     </section>
                 </div>
 
                 <div class="mt-8 border-t border-[#d8d8cf] pt-5">
-                    <div class="max-w-2xl">
-                        <label for="purpose" class="block font-semibold">{{ __('Purpose') }}</label>
-                        <textarea id="purpose" name="purpose" maxlength="2000" rows="3" required class="{{ $controlClass }}" @if ($errors->has('purpose')) aria-invalid="true" @endif>{{ $field('purpose') }}</textarea>
-                        <p id="preview-help" class="mt-5 text-sm text-stone-600">{{ __('You’ll review your request before submitting. Previewing does not hold the room.') }}</p>
-                        <button type="submit" class="availability-button mt-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" aria-describedby="preview-help">{{ __('Preview room request') }}</button>
+                    <label for="purpose" class="block font-semibold">{{ __('Purpose') }}</label>
+                    <textarea id="purpose" name="purpose" maxlength="2000" rows="3" required class="{{ $controlClass }}" @if ($errors->has('purpose')) aria-invalid="true" @endif>{{ $field('purpose') }}</textarea>
+                    <div class="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p id="preview-help" class="text-sm text-stone-600">{{ __('You’ll review your request before submitting. Previewing does not hold the room.') }}</p>
+                        <button type="submit" class="availability-button shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" aria-describedby="preview-help">{{ __('Preview room request') }}</button>
                     </div>
                 </div>
             </form>

@@ -112,6 +112,8 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:reservation-read')->name('reservations.index');
     Route::match(['get', 'post'], '/reservations/create', [RoomReservationController::class, 'create'])
         ->middleware(['verified', 'throttle:reservation-read'])->name('reservations.create');
+    Route::get('/reservations/preview', static fn () => to_route('reservations.create'))
+        ->middleware(['verified', 'throttle:reservation-read']);
     Route::post('/reservations/preview', [RoomReservationController::class, 'preview'])
         ->middleware(['verified', 'throttle:reservation-write'])->name('reservations.preview');
     Route::post('/reservations', [RoomReservationController::class, 'store'])

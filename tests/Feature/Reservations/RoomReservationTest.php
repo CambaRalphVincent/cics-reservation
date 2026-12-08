@@ -55,7 +55,7 @@ class RoomReservationTest extends TestCase
     {
         $fixture = Fixtures::make();
         [$group] = Fixtures::storedGroup($fixture);
-        foreach (['reservations.index', 'reservations.create'] as $name) {
+        foreach (['reservations.index', 'reservations.create', 'reservations.preview'] as $name) {
             $this->get(route($name))->assertRedirect(route('login'));
         }
         foreach (['reservations.show', 'reservations.letter', 'reservations.cancel-preview'] as $name) {
@@ -81,6 +81,34 @@ class RoomReservationTest extends TestCase
             ->assertSeeTextInOrder(['Email delivery', 'Request submitted', 'Queued for sending'])->assertDontSeeText('reservation.submitted');
         $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference)
             ->assertSeeText('New room request')->assertSeeText('New equipment request');
+    }
+
+    public function test_opening_the_room_preview_url_returns_to_the_form(): void
+    {
+        $fixture = Fixtures::make();
+        $before = Fixtures::state();
+        $this->actingAs($fixture['requester'])->get(route('reservations.preview', $fixture['input']))
+            ->assertRedirect(route('reservations.create'))->assertSessionMissing('room_booking_reviews');
+        $this->assertSame($before, Fixtures::state());
+    }
+
+    public function test_room_preview_validation_returns_to_the_form_with_the_draft_after_a_conflict(): void
+    {
+        $fixture = Fixtures::make();
+        Fixtures::storedGroup($fixture);
+        $before = Fixtures::state();
+        $preview = route('reservations.preview');
+        $this->actingAs($fixture['requester'])->post($preview, $fixture['input'])
+            ->assertConflict()->assertViewIs('reservations.create');
+
+        $draft = [...$fixture['input'], 'date' => '2026-11-18'];
+        $redirect = $this->from($preview)->post($preview, $draft)->assertRedirect(route('reservations.create'))
+            ->assertSessionHasErrors('date')->assertSessionMissing('room_booking_reviews');
+        $sessionCookie = config('session.cookie');
+        $this->withCookie($sessionCookie, $redirect->getCookie($sessionCookie)->getValue())
+            ->get(route('reservations.create'))->assertOk()->assertSeeText('Filing closed')
+            ->assertViewHas('draft', $draft);
+        $this->assertSame($before, Fixtures::state());
     }
 
     public function test_room_request_picker_finds_rooms_beyond_the_first_page_and_keeps_an_incomplete_draft(): void
@@ -438,6 +466,69 @@ class RoomReservationTest extends TestCase
         $group = DB::table('reservation_groups')->orderBy('id')->first();
         DB::table('reservation_occurrences')->where('group_id', $group->id)->update(['state' => 'cancelled']);
         $this->assertSame('pending', $this->service()->submit($fixture['requester'], Fixtures::command($fixture))['state']);
+    }
+
+    public function test_cancellation_review_allows_correcting_the_reason_without_reloading(): void
+    {
+        $fixture = Fixtures::make();
+        [$group] = Fixtures::storedGroup($fixture);
+        $review = route('reservations.cancel-preview', $group);
+        $reload = route('reservations.cancel-preview', ['reservation' => $group, 'fresh' => 1]);
+        $details = route('reservations.show', $group);
+        $page = $this->actingAs($fixture['requester'])->get($review)->assertOk()->assertDontSee($reload);
+        $form = $this->availabilityMarkup($page->getContent());
+        $this->assertSame($details, $form->evaluate('string(//a[normalize-space(.)="Keep request"]/@href)'));
+        $input = [
+            'expected_version' => $form->evaluate('string(//input[@name="expected_version"]/@value)'),
+            'idempotency_key' => $form->evaluate('string(//input[@name="idempotency_key"]/@value)'),
+            'reason' => str_repeat('r', 1001),
+        ];
+
+        $url = route('reservations.cancel', $group);
+        $failure = $this->post($url, $input)->assertUnprocessable()->assertDontSee($reload);
+        $form = $this->availabilityMarkup($failure->getContent());
+        $this->assertSame($input['reason'], $form->evaluate('string(//textarea[@name="reason"])'));
+        $this->assertSame($input['idempotency_key'], $form->evaluate('string(//input[@name="idempotency_key"]/@value)'));
+        $this->assertCount(1, $form->query('//form[input[@name="expected_version"]]//button[@type="submit" and not(@disabled)]'));
+
+        $this->post($url, [...$input, 'reason' => 'Meeting moved online.'])->assertRedirect($details);
+        $this->assertDatabaseHas('reservation_groups', ['id' => $group, 'decision_state' => 'cancelled']);
+    }
+
+    #[DataProvider('blockedCancellationReviews')]
+    public function test_cancellation_review_recovers_from_stale_or_invalid_review_fields(int $currentVersion, string $key, int $status): void
+    {
+        $fixture = Fixtures::make();
+        [$group] = Fixtures::storedGroup($fixture, ['version' => $currentVersion]);
+        $review = route('reservations.cancel-preview', $group);
+        $reload = route('reservations.cancel-preview', ['reservation' => $group, 'fresh' => 1]);
+        $input = ['expected_version' => '0', 'idempotency_key' => $key, 'reason' => 'Meeting moved online.'];
+
+        $failure = $this->actingAs($fixture['requester'])->post(route('reservations.cancel', $group), $input)
+            ->assertStatus($status)->assertSee($reload)->assertSeeText($input['reason']);
+        $form = $this->availabilityMarkup($failure->getContent());
+        $this->assertCount(1, $form->query('//form[input[@name="expected_version"]]//button[@type="submit" and @disabled]'));
+        $this->assertSame($key, $form->evaluate('string(//input[@name="idempotency_key"]/@value)'));
+
+        $cookie = config('session.cookie');
+        $this->withCookie($cookie, $failure->getCookie($cookie)->getValue())->get($review)
+            ->assertOk()->assertSee($reload)->assertSeeText($input['reason']);
+        $fresh = $this->get($reload)->assertOk()->assertDontSee($reload)->assertSessionMissing('room_cancellation_failed');
+        $form = $this->availabilityMarkup($fresh->getContent());
+        $this->assertSame((string) $currentVersion, $form->evaluate('string(//input[@name="expected_version"]/@value)'));
+        $newKey = $form->evaluate('string(//input[@name="idempotency_key"]/@value)');
+        $this->assertTrue(Str::isUuid($newKey));
+        $this->assertNotSame($key, $newKey);
+        $this->assertCount(1, $form->query('//form[input[@name="expected_version"]]//button[@type="submit" and not(@disabled)]'));
+        $this->assertDatabaseHas('reservation_groups', ['id' => $group, 'decision_state' => 'pending']);
+    }
+
+    public static function blockedCancellationReviews(): array
+    {
+        return [
+            'outdated review' => [1, '127eb906-bf5d-424e-a501-2e121cc321b8', 409],
+            'unusable action key at the current version' => [0, 'invalid-key', 422],
+        ];
     }
 
     public function test_owner_rights_survive_email_eligibility_and_membership_changes(): void

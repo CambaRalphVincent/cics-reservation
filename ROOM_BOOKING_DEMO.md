@@ -242,10 +242,17 @@ adjustment remains owner-run; earlier test evidence does not establish its resul
 The owner's follow-up preview on 17 November shows the short cancelled letter
 for reservation 1 on one page, with all three signature areas and the closing
 note visible. Portrait orientation and browser headers/footers are visible;
-paper size, margins and scale are hidden under More settings. Explicit A4 and
-Letter checks at 100%, a long-purpose example and the normal-screen comparison
-have not yet been reported. This is preview evidence, not a saved PDF or paper
-print check.
+paper size, margins and scale are hidden under More settings.
+
+An offline Chromium print-to-PDF check of the updated letter used portrait A4
+and US Letter at 100% scale with 0.4-inch margins and background graphics off.
+Each paper size was tested with browser headers and footers both on and off.
+The short cancelled room letter fit on one page. A 68-line purpose flowed
+across three pages with every line present. All three signature lines stayed
+with their labels, and the closing note remained visible. Back to request and
+Print letter appeared only on screen.
+
+Use these steps to check local browser and printer settings.
 
 1. Refresh the saved short synthetic letter and select Print letter. At 100%
    scale, check portrait A4 and Letter with default margins. Record the paper

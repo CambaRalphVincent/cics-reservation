@@ -32,7 +32,13 @@
 
             <form method="post" action="{{ route('equipment-reservations.preview') }}" class="mt-7">
                 @csrf
-                <div class="grid gap-8 lg:grid-cols-2 lg:gap-12">
+                <div id="equipment-filing-deadline" class="border-l-2 border-indigo-700 bg-indigo-50 px-4 py-3">
+                    <p class="font-semibold">{{ __('Request your equipment at least 3 working days before pickup') }}</p>
+                    <p class="mt-1 text-sm text-stone-700">{{ __('Count back from your pickup date, skipping weekends and holidays. Submit by 5:00 PM Manila time on the third working day.') }}</p>
+                    <p class="mt-1 text-sm text-stone-700">{{ __('For example, in a week without holidays, submit by Tuesday at 5:00 PM for a Friday pickup.') }}</p>
+                </div>
+
+                <div class="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-12">
                     <section aria-labelledby="equipment-affiliation-heading" class="min-w-0 border-t border-[#d8d8cf] pt-5">
                         <h2 id="equipment-affiliation-heading">{{ __('Equipment and affiliation') }}</h2>
                         <div id="equipment-choice" class="mt-5">
@@ -50,9 +56,6 @@
 
                         <div class="mt-4">
                             <label for="resource_id" class="block font-semibold">{{ __('Equipment type') }}</label>
-                            @if ($equipmentSearch !== '' && $resources->isNotEmpty())
-                                <p id="equipment-matches" class="mt-1 text-sm text-stone-600">{{ trans_choice('1 matching equipment type on this page.|:count matching equipment types on this page.', $resources->count()) }}</p>
-                            @endif
                             <select id="resource_id" name="resource_id" required class="{{ $controlClass }}" @if ($equipmentSearch !== '' && $resources->isNotEmpty()) aria-describedby="equipment-matches" @endif @if ($errors->has('resource_id')) aria-invalid="true" @endif>
                                 <option value="">{{ __('Choose equipment') }}</option>
                                 @if ($selectedResource && ! $resources->getCollection()->contains('id', $selectedResource->id))
@@ -64,6 +67,9 @@
                                     <option value="{{ $equipment->id }}" @selected((string) $selectedResource?->id === (string) $equipment->id)>{{ $equipment->label }}</option>
                                 @endforeach
                             </select>
+                            @if ($equipmentSearch !== '' && $resources->isNotEmpty())
+                                <p id="equipment-matches" class="mt-1 text-sm text-stone-600">{{ trans_choice('1 matching equipment type on this page.|:count matching equipment types on this page.', $resources->count()) }}</p>
+                            @endif
                             @if ($resources->isEmpty())
                                 <p class="mt-2 text-sm text-stone-700">{{ $equipmentSearch === '' ? __('No active equipment types on this page.') : __('No equipment types match your search.') }}</p>
                             @endif
@@ -114,22 +120,18 @@
 
                     <section aria-labelledby="schedule-heading" class="min-w-0 border-t border-[#d8d8cf] pt-5">
                         <h2 id="schedule-heading">{{ __('Schedule (Manila time)') }}</h2>
-                        <div class="mt-5 space-y-5">
-                            @include('equipment-reservations.interval-fields', ['showScheduleHints' => true])
-                        </div>
-                        <div class="mt-5 border-l-2 border-indigo-700 pl-4">
-                            <p class="font-semibold">{{ __('Filing deadline') }}</p>
-                            <p class="mt-1 text-sm text-stone-700">{{ __('Submit by 5:00 PM on the third working day before pickup. Count Monday through Friday and skip holidays.') }}</p>
+                        <div class="mt-5 space-y-4">
+                            @include('equipment-reservations.interval-fields', ['requestForm' => true])
                         </div>
                     </section>
                 </div>
 
                 <div class="mt-8 border-t border-[#d8d8cf] pt-5">
-                    <div class="max-w-2xl">
-                        <label for="purpose" class="block font-semibold">{{ __('Purpose') }}</label>
-                        <textarea id="purpose" name="purpose" maxlength="2000" rows="3" required class="{{ $controlClass }}" @if ($errors->has('purpose')) aria-invalid="true" @endif>{{ $field('purpose') }}</textarea>
-                        <p id="preview-help" class="mt-5 text-sm text-stone-600">{{ __('Preview checks how many units are available from pickup through return. Submit from the preview to request them.') }}</p>
-                        <button type="submit" class="availability-button mt-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" aria-describedby="preview-help">{{ __('Preview equipment request') }}</button>
+                    <label for="purpose" class="block font-semibold">{{ __('Purpose') }}</label>
+                    <textarea id="purpose" name="purpose" maxlength="2000" rows="3" required class="{{ $controlClass }}" @if ($errors->has('purpose')) aria-invalid="true" @endif>{{ $field('purpose') }}</textarea>
+                    <div class="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p id="preview-help" class="text-sm text-stone-600">{{ __('Preview checks how many units are available from pickup through return. Submit from the preview to request them.') }}</p>
+                        <button type="submit" class="availability-button shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" aria-describedby="preview-help">{{ __('Preview equipment request') }}</button>
                     </div>
                 </div>
             </form>
