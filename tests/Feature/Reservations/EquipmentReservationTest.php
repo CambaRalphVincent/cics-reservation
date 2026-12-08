@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Reservations;
 
+use App\Console\Commands\ConfigureEquipmentDemo;
 use App\Models\User;
+use App\Services\CurrentAdministrativeAccess;
 use App\Services\EquipmentReservationService;
 use App\Services\RoomReservationService;
 use Carbon\CarbonImmutable;
@@ -31,6 +33,50 @@ class EquipmentReservationTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-18 09:00', 'Asia/Manila'));
+    }
+
+    public function test_equipment_demo_catalog_preserves_existing_pools_and_never_resets_stock_on_repeat(): void
+    {
+        Rooms::make();
+        $actor = User::factory()->create(['name' => 'Demo Administrator', 'email' => 'laan-demo-admin@example.test']);
+        $setup = new class extends ConfigureEquipmentDemo
+        {
+            public function installDemoPools(User $actor, bool $catalog): array
+            {
+                return $this->configurePools((string) $actor->id, app(CurrentAdministrativeAccess::class), $catalog);
+            }
+        };
+        $this->assertHttpError(403, fn () => $setup->installDemoPools($actor, true));
+        $actor->givePermissionTo(Permission::findOrCreate('resource.manage', 'web'));
+
+        $legacy = $setup->installDemoPools($actor, false);
+        $this->assertSame(['resource_id' => $legacy['resource_id'], 'label' => 'Demo Laptops', 'created' => true], $legacy);
+        DB::table('resources')->where('id', $legacy['resource_id'])->update(['label' => 'Teaching Laptops', 'total_qty' => 7]);
+        $personalPool = DB::table('resources')->insertGetId(['kind' => 'equipment', 'label' => 'portable speakers', 'total_qty' => 11, 'unavailable_on_hand' => 1]);
+
+        $first = collect($setup->installDemoPools($actor, true)['pools'])->keyBy('label');
+        $this->assertSame($legacy['resource_id'], $first['Teaching Laptops']['resource_id']);
+        $this->assertFalse($first['Teaching Laptops']['created']);
+        $this->assertSame((string) $personalPool, $first['portable speakers']['resource_id']);
+        $this->assertSame('label already in use', $first['portable speakers']['skipped']);
+        foreach (['Projectors' => 3, 'Wireless Microphones' => 6, 'HDMI Adapters' => 8] as $label => $quantity) {
+            $this->assertDatabaseHas('resources', ['id' => $first[$label]['resource_id'], 'total_qty' => $quantity, 'unavailable_on_hand' => 0]);
+        }
+        $projectorId = $first['Projectors']['resource_id'];
+        DB::table('resources')->where('id', $projectorId)->update([
+            'label' => 'Retired Projectors', 'total_qty' => 2, 'unavailable_on_hand' => 1, 'retired_at' => now()->utc(), 'version' => 3,
+        ]);
+
+        $repeat = collect($setup->installDemoPools($actor, true)['pools'])->keyBy('label');
+        $this->assertSame($projectorId, $repeat['Retired Projectors']['resource_id']);
+        $this->assertNotContains(true, $repeat->pluck('created')->all());
+        $this->assertSame(5, DB::table('resources')->where('kind', 'equipment')->count());
+        $this->assertDatabaseHas('resources', ['id' => $projectorId, 'total_qty' => 2, 'unavailable_on_hand' => 1, 'version' => 3]);
+        $this->assertNotNull(DB::table('resources')->where('id', $projectorId)->value('retired_at'));
+        $this->assertDatabaseHas('resources', ['id' => $legacy['resource_id'], 'total_qty' => 7]);
+        $this->assertDatabaseHas('resources', ['id' => $personalPool, 'total_qty' => 11, 'unavailable_on_hand' => 1]);
+        $this->assertSame(3, DB::table('audit_events')->where('event_type', 'equipment.demo_catalog_initialized')->count());
+        $this->assertSame(1, DB::table('audit_events')->where('event_type', 'equipment.demo_initialized')->count());
     }
 
     public function test_dashboard_groups_actions_by_current_authority(): void

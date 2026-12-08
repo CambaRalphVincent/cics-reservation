@@ -1,6 +1,6 @@
 # CICS Laan
 
-CICS Laan handles room reservations and shared equipment borrowing for the College of Informatics and Computing Sciences (CICS) at Batangas State University Alangilan. The college occupies one building with five floors and six rooms per floor. The demo uses synthetic room records. CICS Laan was developed for CS 413 Advanced Software Engineering (1st semester, AY 2026–2027). Requesters can check availability, submit a request, print a letter, and follow its status. Assigned staff review requests and record what happens to equipment from pickup through loan closure. The app uses Laravel 13, Blade, and MySQL 8.
+CICS Laan handles room reservations and shared equipment borrowing for the College of Informatics and Computing Sciences (CICS) at Batangas State University Alangilan. The CICS building has five floors. The local demonstration uses its room names with synthetic schedules and equipment inventory. CICS Laan was developed for CS 413 Advanced Software Engineering (1st semester, AY 2026–2027). Requesters can check availability, submit a request, print a letter, and follow its status. Assigned staff review requests and record what happens to equipment from pickup through loan closure. The app uses Laravel 13, Blade, and MySQL 8.
 
 ## Start here
 
@@ -21,6 +21,30 @@ php artisan serve --host=127.0.0.1
 Open the address Artisan prints to start the demo on the CICS Laan homepage. Choose **Check room availability** or **Equipment availability** to continue after sign-in. The homepage counts active rooms and equipment types for signed-in users. Choose a room to view its timetable or enter equipment pickup and return dates to check quantities. Signed-in users can also open **Dashboard**. Keep the terminal open during the demo and press **Ctrl+C** to stop it.
 
 The signed-in header links to **Room availability**, **Equipment availability**, and **My reservations**. Assigned staff can open their queues from **Staff** on any signed-in app page. On the dashboard, **Needs attention** counts pending requests in assigned rooms and equipment pools, verified accounts awaiting eligibility review, and assigned pickups due now. Select a count to open its list. **Your reservations** shows up to three current or upcoming bookings in Manila time. Staff permissions and approval to make personal bookings are independent. **My reservations** shows **New room request** and **New equipment request** when the account has a verified email, independently confirmed requester eligibility, and a current confirmed membership in an active department or organization. The same requirements apply to **Request this room** and **Request this equipment** on the availability pages. Open a request in **My reservations** to see its **Reservation status**, **Loan status** for equipment, and **Email delivery**. An approved request can still have an email queued for sending.
+
+## CICS demonstration catalog
+
+| Floor | Rooms available for demonstration |
+| --- | --- |
+| 1 | RM 101–RM 106 |
+| 2 | RM 201–RM 203 |
+| 3 | Lab 1–Lab 6 |
+| 4 | RM 401–RM 403, EDL, Smart Room, ITL Room |
+| 5 | RM 501–RM 506 |
+
+The local catalog includes 27 rooms. The Faculty Room, Student Affairs office and Dean’s Office are outside the borrowing catalog. The equipment walkthrough starts with five Demo Laptops. The expanded catalog adds 3 projectors, 6 wireless microphones, 4 portable speakers and 8 HDMI adapters. These are sample stock counts.
+
+From the application root, use the following PowerShell command on the configured local `cics_reservation` demo database. The documented verified Demo Administrator is user 4 and needs room catalog access. The room command uses the saved private timetable source and its checksum. [Initial demo setup](ROOM_BOOKING_DEMO.md#initialize-an-explicitly-reviewed-timetable)
+
+```powershell
+php artisan laan:configure-room-demo --catalog --actor=4; if ($LASTEXITCODE -eq 0) { php artisan laan:configure-equipment-demo --catalog --actor=4 }; $LASTEXITCODE
+```
+
+Newly covered rooms start with an empty synthetic class schedule in the active demo term. Existing classes, calendar restrictions and reservations still apply. Open **Room availability** and search for **Lab 6** to view its timetable. Open **Equipment availability** and search for **HDMI** to check the adapters. New pools and rooms use the existing assignment rules for staff review and equipment handover.
+
+In the administrator’s **Room catalog**, search the active or retired list by part of a room name or number. Select **Create room** to add a room. The saved room page shows its name and status. Open **Manage room** to rename, retire, or reactivate it. **Back to catalog** returns to the same search and page.
+
+Both steps can be run again. The room command reports whether the catalog was already applied to the term. The equipment command reports which pools it created or found. Staff edits to quantities, names and retirement status are preserved. If a step fails, correct the reported issue and rerun the command.
 
 ## Room booking
 

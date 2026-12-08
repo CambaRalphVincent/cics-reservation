@@ -4,7 +4,9 @@ namespace App\Console\Commands;
 
 use App\Console\ChecksLocalDemoTarget;
 use App\Models\User;
+use App\Services\CurrentAdministrativeAccess;
 use App\Services\RoomBookingPolicy;
+use App\Services\RoomCatalogService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -17,9 +19,9 @@ class ConfigureRoomDemo extends Command
 {
     use ChecksLocalDemoTarget;
 
-    protected $signature = 'laan:configure-room-demo {file : Reviewed synthetic JSON file} {--actor= : Verified demo administrator ID}';
+    protected $signature = 'laan:configure-room-demo {file? : Reviewed synthetic JSON for initial setup} {--actor= : Verified demo administrator ID} {--catalog : Add the CICS room catalog with reviewed empty demo schedules}';
 
-    protected $description = 'Initialize one reviewed local synthetic booking context; never replace an existing configuration';
+    protected $description = 'Initialize the local synthetic booking context or extend its reviewed room catalog';
 
     public function handle(): int
     {
@@ -28,7 +30,23 @@ class ConfigureRoomDemo extends Command
             return self::FAILURE;
         }
         $file = $this->argument('file');
-        if (! is_file($file) || filesize($file) > 262144) {
+        if ($this->option('catalog')) {
+            if ($file !== null || ! $this->hasPrivateLocalStorage()) {
+                $this->error('Use --catalog without a file and with the private local storage disk.');
+
+                return self::INVALID;
+            }
+            $actorId = (string) $this->option('actor');
+            if (! preg_match('/\A[1-9][0-9]{0,19}\z/', $actorId)) {
+                $this->error('Supply the verified Demo Administrator user ID.');
+
+                return self::INVALID;
+            }
+            $this->info(json_encode($this->extendCatalog($actorId), JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
+        if ($file === null || ! is_file($file) || filesize($file) > 262144) {
             $this->error('Supply a reviewed JSON file no larger than 256 KiB.');
 
             return self::FAILURE;
@@ -111,9 +129,7 @@ class ConfigureRoomDemo extends Command
         }
         $checksum = hash('sha256', $source);
         $storageKey = 'room-demo-baselines/'.$checksum.'.json';
-        if (config('filesystems.disks.local.driver') !== 'local'
-            || str_replace('\\', '/', rtrim((string) config('filesystems.disks.local.root'), '/\\'))
-                !== str_replace('\\', '/', rtrim(storage_path('app/private'), '/\\'))) {
+        if (! $this->hasPrivateLocalStorage()) {
             $this->error('Use the reviewed private local storage disk.');
 
             return self::FAILURE;
@@ -172,6 +188,117 @@ class ConfigureRoomDemo extends Command
         $this->line(json_encode($result, JSON_THROW_ON_ERROR));
 
         return self::SUCCESS;
+    }
+
+    private const CATALOG_ROOMS = [
+        'RM 101', 'RM 102', 'RM 103', 'RM 104', 'RM 105', 'RM 106',
+        'RM 201', 'RM 202', 'RM 203',
+        'Lab 1', 'Lab 2', 'Lab 3', 'Lab 4', 'Lab 5', 'Lab 6',
+        'RM 401', 'RM 402', 'RM 403', 'EDL', 'Smart Room', 'ITL Room',
+        'RM 501', 'RM 502', 'RM 503', 'RM 504', 'RM 505', 'RM 506',
+    ];
+
+    private function hasPrivateLocalStorage(): bool
+    {
+        return config('filesystems.disks.local.driver') === 'local'
+            && str_replace('\\', '/', rtrim((string) config('filesystems.disks.local.root'), '/\\'))
+                === str_replace('\\', '/', rtrim(storage_path('app/private'), '/\\'));
+    }
+
+    protected function extendCatalog(string $actorId): array
+    {
+        return DB::transaction(function () use ($actorId): array {
+            $settings = DB::table('system_settings')->where('id', 1)->lockForUpdate()->first();
+            abort_if($settings === null, 409, 'Initialize the local demo booking context before adding the catalog.');
+            $term = DB::table('terms')->where('id', $settings->active_term_id)->lockForUpdate()->firstOrFail();
+            $import = DB::table('schedule_imports')->where('id', $term->active_import_id)->where('term_id', $term->id)
+                ->where('state', 'active')->whereNotNull('validated_at')->lockForUpdate()->firstOrFail();
+            $actor = User::query()->whereKey($actorId)->lockForUpdate()->first();
+            abort_unless($actor !== null && $actor->name === 'Demo Administrator' && $actor->email === 'laan-demo-admin@example.test'
+                && app(CurrentAdministrativeAccess::class)->allows($actor, 'resource.manage', true),
+                403, 'A verified local demo catalog administrator is required.');
+
+            $event = DB::table('audit_events')->where('event_type', 'booking.demo_catalog_added')
+                ->where('subject_type', 'term')->where('subject_id', $term->id)->first();
+            if ($event !== null) {
+                return ['already_applied' => true, 'term_id' => (string) $term->id, 'active_import_id' => (string) $import->id];
+            }
+
+            $catalog = app(RoomCatalogService::class);
+            $rooms = [];
+            $created = 0;
+            $retired = [];
+            foreach (self::CATALOG_ROOMS as $label) {
+                $room = DB::table('resources')->where('kind', 'room')->where('label', $label)->lockForUpdate()->first();
+                if ($room === null) {
+                    $result = $catalog->create($actor, ['label' => $label, 'idempotency_key' => (string) Str::uuid(),
+                        'reason' => 'Add this CICS room to the local classroom demonstration.']);
+                    $rooms[$label] = $result['room_id'];
+                    $created++;
+                } elseif ($room->retired_at === null) {
+                    $rooms[$label] = (string) $room->id;
+                } else {
+                    $retired[] = $label;
+                }
+            }
+
+            $importId = $this->extendTimetable($term, $import, $rooms, $actorId);
+            $result = ['term_id' => (string) $term->id, 'active_import_id' => $importId, 'rooms_created' => $created,
+                'catalog_rooms' => $rooms, 'retired_rooms_skipped' => $retired];
+            DB::table('audit_events')->insert([
+                'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'term', 'subject_id' => $term->id,
+                'event_type' => 'booking.demo_catalog_added', 'before' => json_encode(['active_import_id' => (string) $import->id], JSON_THROW_ON_ERROR),
+                'after' => json_encode($result, JSON_THROW_ON_ERROR), 'reason' => 'Owner-reviewed empty demo schedules for newly covered CICS rooms.',
+                'recorded_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
+            ]);
+
+            return ['already_applied' => false, ...$result];
+        }, 3);
+    }
+
+    private function extendTimetable(object $term, object $import, array $rooms, string $actorId): string
+    {
+        $existing = json_decode($import->reviewed_room_ids, true, 64, JSON_THROW_ON_ERROR);
+        abort_unless(is_array($existing) && array_is_list($existing), 409, 'Review the existing demo timetable coverage.');
+        $newRooms = array_diff($rooms, $existing);
+        if ($newRooms === []) {
+            return (string) $import->id;
+        }
+        $covered = [...$existing, ...array_values($newRooms)];
+        abort_if(count($covered) > 100, 409, 'The combined timetable would exceed the 100-room coverage limit.');
+
+        // Keep the previous source intact and publish a complete source for the extended import.
+        abort_unless($import->storage_key === 'room-demo-baselines/'.$import->checksum.'.json', 409, 'A reviewed local demo timetable source is required.');
+        $disk = Storage::disk('local');
+        $source = $disk->get($import->storage_key);
+        abort_unless(is_string($source) && hash_equals($import->checksum, hash('sha256', $source)), 409, 'The reviewed demo timetable source is missing or its checksum differs.');
+        $baseline = json_decode($source, true, 64, JSON_THROW_ON_ERROR);
+        $sourceRooms = $baseline['room_ids'] ?? null;
+        abort_unless(is_array($sourceRooms) && array_is_list($sourceRooms)
+            && in_array($baseline['synthetic'] ?? null, [true, 1, '1', 'true', 'yes', 'on'], true), 409, 'A synthetic room timetable is required.');
+        sort($sourceRooms, SORT_STRING);
+        sort($existing, SORT_STRING);
+        abort_unless($sourceRooms === $existing, 409, 'The saved timetable source and active room coverage differ.');
+        $baseline['room_ids'] = $covered;
+        $baseline['catalog_review'] = ['previous_checksum' => $import->checksum, 'reviewed_empty_rooms' => $newRooms];
+        $source = json_encode($baseline, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        $checksum = hash('sha256', $source);
+        $storageKey = 'room-demo-baselines/'.$checksum.'.json';
+        abort_unless($disk->put($storageKey, $source), 409, 'The extended timetable source could not be saved privately.');
+
+        $id = DB::table('schedule_imports')->insertGetId(['term_id' => $term->id, 'uploaded_by' => $actorId, 'checksum' => $checksum,
+            'storage_key' => $storageKey, 'state' => 'active', 'validated_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
+            'reviewed_room_ids' => json_encode($covered, JSON_THROW_ON_ERROR)]);
+        // Keep the old import's class rows for history. Existing class holds now point to their copies.
+        foreach (DB::table('class_blocks')->where('import_id', $import->id)->orderBy('id')->get() as $block) {
+            $copyId = DB::table('class_blocks')->insertGetId(['import_id' => $id, 'resource_id' => $block->resource_id,
+                'starts_at' => $block->starts_at, 'ends_at' => $block->ends_at]);
+            DB::table('room_claims')->where('class_block_id', $block->id)->update(['class_block_id' => $copyId]);
+        }
+        DB::table('schedule_imports')->where('id', $import->id)->update(['state' => 'validated']);
+        DB::table('terms')->where('id', $term->id)->increment('revision', 1, ['active_import_id' => $id]);
+
+        return (string) $id;
     }
 
     private function slots(CarbonImmutable $start, CarbonImmutable $end): array

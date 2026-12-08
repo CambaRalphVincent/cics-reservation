@@ -191,8 +191,7 @@ and is not a production seed or full spreadsheet-import feature.
 Expected: initialized message, term/import IDs, audit key, exit 0. A repeated run
 refuses replacement. A failure rolls back database writes, but may retain a
 private source copy; inspect it rather than deleting history automatically.
-Do not rerun by clearing tables. Later configuration changes need the reviewed
-configuration/import administration workflow.
+To add the CICS building to an initialized demo, use the [CICS demonstration catalog](README.md#cics-demonstration-catalog). Its `--catalog` option extends the active synthetic timetable from the preserved source and carries forward existing classes. Other timetable changes require a separate reviewed import.
 
 ## Browser walkthrough and status processing
 

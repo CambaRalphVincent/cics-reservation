@@ -15,9 +15,10 @@ class ConfigureEquipmentDemo extends Command
 {
     use ChecksLocalDemoTarget;
 
-    protected $signature = 'laan:configure-equipment-demo {--actor= : Verified local demo catalog administrator ID}';
+    protected $signature = 'laan:configure-equipment-demo {--actor= : Verified local demo catalog administrator ID}
+        {--catalog : Include the classroom demonstration equipment pools}';
 
-    protected $description = 'Create the five-laptop synthetic pool once in the reviewed development database';
+    protected $description = 'Initialize the local laptop walkthrough or the full sample equipment catalog';
 
     public function handle(CurrentAdministrativeAccess $access): int
     {
@@ -31,7 +32,15 @@ class ConfigureEquipmentDemo extends Command
             return self::INVALID;
         }
 
-        $result = DB::transaction(function () use ($actorId, $access): array {
+        $result = $this->configurePools($actorId, $access, (bool) $this->option('catalog'));
+        $this->info(json_encode($result, JSON_THROW_ON_ERROR));
+
+        return self::SUCCESS;
+    }
+
+    protected function configurePools(string $actorId, CurrentAdministrativeAccess $access, bool $catalog): array
+    {
+        return DB::transaction(function () use ($actorId, $access, $catalog): array {
             // Serialize initial setup with repeat invocations and changes of active term.
             abort_unless(DB::table('system_settings')->where('id', 1)->lockForUpdate()->first() !== null,
                 409, 'Configure the reviewed booking context first.');
@@ -39,29 +48,53 @@ class ConfigureEquipmentDemo extends Command
             abort_unless($actor !== null && $actor->name === 'Demo Administrator' && $actor->email === 'laan-demo-admin@example.test'
                 && $access->allows($actor, 'resource.manage', true), 403, 'A verified local demo catalog administrator is required.');
 
-            $event = DB::table('audit_events')->where('subject_type', 'resource')->where('event_type', 'equipment.demo_initialized')->first();
-            if ($event !== null) {
-                $existing = DB::table('resources')->where('id', $event->subject_id)->where('kind', 'equipment')->firstOrFail();
-
-                return ['resource_id' => (string) $existing->id, 'label' => $existing->label, 'created' => false];
+            $laptops = $this->initializePool($actorId, 'Demo Laptops', 5);
+            if (! $catalog) {
+                return $laptops;
             }
-            $label = 'Demo Laptops';
-            abort_if(DB::table('resources')->where('kind', 'equipment')->where('label', $label)->exists(),
-                409, 'An equipment pool already uses this label. Review its origin before configuring the demo.');
-            $stock = ['kind' => 'equipment', 'label' => $label, 'total_qty' => 5, 'unavailable_on_hand' => 0, 'version' => 0];
-            $id = DB::table('resources')->insertGetId($stock);
-            DB::table('audit_events')->insert([
-                'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'resource', 'subject_id' => $id,
-                'event_type' => 'equipment.demo_initialized', 'before' => 'null', 'after' => json_encode($stock, JSON_THROW_ON_ERROR),
-                'reason' => 'Five serviceable laptops for the local synthetic borrowing walkthrough.',
-                'recorded_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
-            ]);
 
-            return ['resource_id' => (string) $id, 'label' => $label, 'created' => true];
+            $pools = [$laptops];
+            foreach (['Projectors' => 3, 'Wireless Microphones' => 6, 'Portable Speakers' => 4, 'HDMI Adapters' => 8] as $label => $quantity) {
+                $pools[] = $this->initializePool($actorId, $label, $quantity);
+            }
+
+            return ['pools' => $pools];
         }, 3);
+    }
 
-        $this->info(json_encode($result, JSON_THROW_ON_ERROR));
+    private function initializePool(string $actorId, string $label, int $quantity): array
+    {
+        $laptops = $label === 'Demo Laptops';
+        $eventType = $laptops ? 'equipment.demo_initialized' : 'equipment.demo_catalog_initialized';
+        $origin = DB::table('audit_events')->where('subject_type', 'resource')->where('event_type', $eventType);
+        if (! $laptops) {
+            // The creation snapshot identifies the pool even if staff rename or retire it later.
+            $origin->where('after->label', $label);
+        }
+        $id = $origin->value('subject_id');
+        $equipment = DB::table('resources')->where('kind', 'equipment');
+        if ($id !== null) {
+            $existing = $equipment->where('id', $id)->firstOrFail();
 
-        return self::SUCCESS;
+            return ['resource_id' => (string) $existing->id, 'label' => $existing->label, 'created' => false];
+        }
+
+        $existing = $equipment->where('label', $label)->first();
+        if ($existing !== null) {
+            abort_if($laptops, 409, 'An equipment pool already uses this label. Review its origin before configuring the demo.');
+
+            return ['resource_id' => (string) $existing->id, 'label' => $existing->label, 'created' => false, 'skipped' => 'label already in use'];
+        }
+
+        $stock = ['kind' => 'equipment', 'label' => $label, 'total_qty' => $quantity, 'unavailable_on_hand' => 0, 'version' => 0];
+        $id = DB::table('resources')->insertGetId($stock);
+        DB::table('audit_events')->insert([
+            'event_key' => (string) Str::uuid(), 'actor_id' => $actorId, 'subject_type' => 'resource', 'subject_id' => $id,
+            'event_type' => $eventType, 'before' => 'null', 'after' => json_encode($stock, JSON_THROW_ON_ERROR),
+            'reason' => $laptops ? 'Five serviceable laptops for the local synthetic borrowing walkthrough.' : 'Sample equipment for the local CICS borrowing demonstration.',
+            'recorded_at' => RoomBookingPolicy::stamp(CarbonImmutable::now('UTC')),
+        ]);
+
+        return ['resource_id' => (string) $id, 'label' => $label, 'created' => true];
     }
 }
