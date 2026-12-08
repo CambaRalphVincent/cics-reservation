@@ -209,10 +209,17 @@ class EquipmentReservationTest extends TestCase
         $saved = Rooms::state();
         $this->post(route('equipment-reservations.store'), $command)->assertRedirect(route('reservations.show', $group->id));
         $this->assertSame($saved, Rooms::state());
-        $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference);
+        $this->get(route('reservations.index'))->assertOk()
+            ->assertSee(route('reservations.show', $group->id))
+            ->assertSeeTextInOrder(['Synthetic camera pool', '3 units', $group->public_reference, 'Pending approval', 'Nov 18, 2026', '9:00 AM'])
+            ->assertSee('datetime="2026-11-18T09:00:00+08:00"', false);
         $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])
             ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertSeeTextInOrder(['Loan status', 'Not checked out']);
         $this->get(route('reservations.letter', $group->id))->assertOk()->assertSee('Synthetic camera pool')->assertSee('Synthetic Adviser');
+
+        $this->travelTo(CarbonImmutable::parse($group->fixed_expiry, 'UTC'));
+        $this->get(route('reservations.index'))->assertOk()->assertSeeText('Expired')->assertDontSeeText('Pending approval');
+        $this->assertDatabaseHas('reservation_groups', ['id' => $group->id, 'decision_state' => 'pending']);
     }
 
     public function test_qr_letter_issuance_renders_an_svg_once_and_rejects_a_stale_repeat(): void

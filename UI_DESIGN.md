@@ -27,6 +27,10 @@ Keep the words visible wherever color signals a decision. Use green for **Approv
 | **Loan status** | Whether equipment has been checked out and the loan is open or closed | **Open** with **0 outstanding** means all units were received and the custodian still needs to close the loan. |
 | **Email delivery** | How far a particular notice has progressed | **Loan closed** names the notice. **Queued for sending** is its delivery state. **Accepted by mail service** records transport acceptance. |
 
+## My reservations
+
+Lead each history row with the room or equipment name. Show the full reference beneath it and keep both in one link to the reservation detail. Include the requested quantity for equipment, a text badge for the reservation decision, and the submission time in Manila. Stack these details on small screens.
+
 ## Affiliation memberships
 
 Use **Staff → Memberships** to open the pending, confirmed, or withdrawn list. On **Add membership**, administrators can search all accounts by part of a name or email address. Each result shows the full email so people with the same name can be distinguished. Adding a membership creates a pending record. The administrator reviews the account and affiliation before recording a decision.
