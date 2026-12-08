@@ -110,10 +110,35 @@ abstract class ReservationFormController extends Controller
         ];
     }
 
+    protected function availabilitySearch(Request $request): string
+    {
+        $search = $request->query('q') ?? '';
+        abort_unless(is_string($search) && Str::length($search) <= 255, 422);
+
+        return trim($search);
+    }
+
+    protected function availabilityPage(string $kind, string $search, ?Cursor $cursor, string $cursorName = 'cursor'): CursorPaginator
+    {
+        $resources = $this->activeResources($kind);
+        if ($search !== '') {
+            $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $resources->whereRaw("label LIKE ? ESCAPE '!'", [$pattern]);
+        }
+
+        return $resources->orderBy('id')->cursorPaginate(20, ['id', 'label'], $cursorName, $cursor)
+            ->appends($search === '' ? [] : ['q' => $search]);
+    }
+
+    protected function activeResources(string $kind): Builder
+    {
+        return DB::table('resources')->where('kind', $kind)->whereNull('retired_at')->select(['id', 'label']);
+    }
+
     protected function resourceChoices(Request $request, string $kind): array
     {
         $selected = $request->input('resource_id', $request->old('resource_id', ''));
-        $resources = DB::table('resources')->where('kind', $kind)->whereNull('retired_at')->select(['id', 'label']);
+        $resources = $this->activeResources($kind);
         $cursor = $kind === 'room' ? 'rooms_cursor' : 'equipment_cursor';
 
         return [
@@ -123,7 +148,7 @@ abstract class ReservationFormController extends Controller
         ];
     }
 
-    private function validId(mixed $id): bool
+    protected function validId(mixed $id): bool
     {
         return is_string($id) && preg_match('/\A[1-9][0-9]{0,19}\z/', $id) === 1;
     }

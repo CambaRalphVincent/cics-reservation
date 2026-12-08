@@ -335,7 +335,7 @@ class EquipmentReservationTest extends TestCase
     {
         $f = Equipment::make();
         $this->actingAs($f['requester']);
-        $paging = ['equipment_cursor' => (new Cursor(['id' => $f['room']]))->encode()];
+        $paging = ['equipment_cursor' => (new Cursor(['id' => $f['room']]))->encode(), 'q' => 'aMeRa'];
         $list = route('availability.equipment', $paging);
 
         $picker = $this->htmlXPath($this->get($list)->assertOk()->getContent());
@@ -355,6 +355,7 @@ class EquipmentReservationTest extends TestCase
         $this->assertCount(1, $detail->query($form));
         $this->assertSame($f['pool'], $detail->evaluate('string('.$form.'//input[@name="resource_id"]/@value)'));
         $this->assertSame($paging['equipment_cursor'], $detail->evaluate('string('.$form.'//input[@name="equipment_cursor"]/@value)'));
+        $this->assertSame($paging['q'], $detail->evaluate('string('.$form.'//input[@name="q"]/@value)'));
         foreach (['pickup_date' => 'date', 'pickup_time' => 'time', 'due_date' => 'date', 'due_time' => 'time'] as $name => $type) {
             $id = $detail->evaluate('string('.$form.'//input[@name="'.$name.'" and @type="'.$type.'"]/@id)');
             $this->assertNotSame('', $id);
@@ -377,6 +378,68 @@ class EquipmentReservationTest extends TestCase
         $this->assertSame($f['pool'], $requestForm->evaluate('string(//select[@name="resource_id"]/option[@selected]/@value)'));
         foreach (['pickup_date', 'pickup_time', 'due_date', 'due_time'] as $field) {
             $this->assertSame($f['window'][$field], $requestForm->evaluate('string(//input[@name="'.$field.'"]/@value)'));
+        }
+    }
+
+    public function test_equipment_availability_search_finds_matches_across_pages_and_resets_the_picker(): void
+    {
+        $equipment = ['kind' => 'equipment', 'total_qty' => 1, 'unavailable_on_hand' => 0];
+        $firstPage = [];
+        foreach (range(100, 119) as $number) {
+            $firstPage[] = [...$equipment, 'label' => "Studio camera {$number}"];
+        }
+        DB::table('resources')->insert($firstPage);
+        $f = Equipment::make();
+        $target = 'Studio camera 204';
+        DB::table('resources')->where('id', $f['pool'])->update(['label' => $target]);
+        DB::table('resources')->insert([...$equipment, 'label' => 'Projector']);
+        $this->actingAs($f['requester']);
+
+        $this->get(route('availability.equipment', ['q' => ' ']))->assertOk()
+            ->assertSeeText('Studio camera 100')->assertDontSeeText($target);
+        $this->get(route('availability.equipment', ['q' => '204']))->assertOk()
+            ->assertViewHas('resources', fn ($resources) => $resources->pluck('label')->all() === [$target]);
+
+        $query = 'o CaM';
+        $first = $this->get(route('availability.equipment', ['q' => $query]))->assertOk()->assertDontSeeText($target);
+        $nextUrl = $first->viewData('resources')->nextPageUrl();
+        $this->assertNotNull($nextUrl);
+        $second = $this->get($nextUrl)->assertOk()
+            ->assertViewHas('resources', fn ($resources) => $resources->pluck('label')->all() === [$target]);
+        $list = $this->htmlXPath($second->getContent());
+        $searchForm = '//main//form[.//input[@name="q"]]';
+        $this->assertSame(route('availability.equipment'), $list->evaluate("string({$searchForm}/@action)"));
+        $this->assertCount(0, $list->query("{$searchForm}//input[@name='equipment_cursor']"));
+        $clearUrl = $list->evaluate('string(//main//a[contains(., "Clear search")]/@href)');
+        $this->assertSame(route('availability.equipment'), $clearUrl);
+
+        $detailUrl = $list->evaluate('string(//main//a[contains(., "Studio camera 204")]/@href)');
+        $detail = $this->htmlXPath($this->get($detailUrl)->assertOk()->getContent());
+        $this->assertSame($target, $detail->evaluate('normalize-space(//main//h1)'));
+        $backUrl = $detail->evaluate('string(//main//a[contains(., "Choose other equipment")]/@href)');
+        $returned = $this->get($backUrl)->assertOk()
+            ->assertViewHas('resources', fn ($resources) => $resources->pluck('label')->all() === [$target]);
+        $this->assertSame($query, $this->htmlXPath($returned->getContent())->evaluate('string(//main//input[@name="q"]/@value)'));
+    }
+
+    public function test_equipment_availability_search_matches_literal_characters_only_in_active_equipment_labels(): void
+    {
+        $f = Equipment::make();
+        $target = 'Tripod 50%_A!';
+        DB::table('resources')->where('id', $f['pool'])->update(['label' => $target]);
+        DB::table('resources')->where('id', $f['room'])->update(['label' => $target]);
+        $equipment = ['kind' => 'equipment', 'total_qty' => 1, 'unavailable_on_hand' => 0];
+        DB::table('resources')->insert([...$equipment, 'label' => 'Tripod 500XA?']);
+        DB::table('resources')->insert([...$equipment, 'label' => $target.' retired', 'retired_at' => now()]);
+        $this->actingAs($f['requester']);
+
+        foreach (['50%', '_A', 'A!'] as $query) {
+            $this->get(route('availability.equipment', ['q' => $query]))->assertOk()
+                ->assertViewHas('resources', fn ($resources) => $resources->pluck('label')->all() === [$target]);
+        }
+        $this->get(route('availability.equipment', ['q' => 'unlisted']))->assertOk()->assertSeeText('No equipment types match your search.');
+        foreach ([['invalid'], str_repeat('x', 256)] as $query) {
+            $this->get(route('availability.equipment', ['q' => $query]))->assertUnprocessable();
         }
     }
 
@@ -616,7 +679,7 @@ class EquipmentReservationTest extends TestCase
             $startsAt = $endsAt;
         }
         $page = $this->view('equipment-reservations.availability', [
-            'selectedResource' => (object) ['id' => 2, 'label' => 'Demo Laptops'],
+            'selectedResource' => (object) ['id' => 2, 'label' => 'Demo Laptops'], 'equipmentSearch' => '',
             'draft' => [], 'failure' => [], 'interval' => null, 'canStartRequest' => false,
             'week' => [
                 'week_start' => '2026-12-07', 'previous_week' => '2026-11-30', 'next_week' => '2026-12-14',

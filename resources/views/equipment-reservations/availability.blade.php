@@ -1,6 +1,9 @@
 <x-app-layout>
     @php
         $listQuery = request()->only('equipment_cursor');
+        if ($equipmentSearch !== '') {
+            $listQuery['q'] = $equipmentSearch;
+        }
     @endphp
     <div class="availability-page">
         <div class="availability-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -34,6 +37,18 @@
             @endif
 
             @if (! $selectedResource)
+                <form method="get" action="{{ route('availability.equipment') }}" role="search" aria-labelledby="equipment-search-label" class="mt-6 max-w-2xl">
+                    <label id="equipment-search-label" for="equipment-search" class="block font-semibold">{{ __('Search by equipment name') }}</label>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <input id="equipment-search" name="q" type="search" value="{{ $equipmentSearch }}" maxlength="255"
+                               class="min-h-11 w-full min-w-0 rounded-md border-stone-400 focus:border-indigo-700 focus:ring-indigo-700 sm:w-auto sm:flex-1">
+                        <button type="submit" class="availability-button focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">{{ __('Search') }}</button>
+                        @if ($equipmentSearch !== '')
+                            <a class="inline-flex min-h-11 items-center px-2 font-semibold text-indigo-700 hover:underline" href="{{ route('availability.equipment') }}">{{ __('Clear search') }}</a>
+                        @endif
+                    </div>
+                </form>
+
                 <ul class="availability-list" aria-label="{{ __('Equipment types') }}">
                     @forelse ($resources as $resource)
                         <li>
@@ -43,7 +58,7 @@
                             </a>
                         </li>
                     @empty
-                        <li class="availability-empty">{{ __('No active equipment types are listed.') }}</li>
+                        <li class="availability-empty">{{ $equipmentSearch === '' ? __('No active equipment types are listed.') : __('No equipment types match your search.') }}</li>
                     @endforelse
                 </ul>
                 {{ $resources->links() }}
@@ -78,9 +93,9 @@
                 <form class="equipment-check" method="get" action="{{ route('availability.equipment') }}" aria-labelledby="equipment-check-heading">
                     <h2 id="equipment-check-heading">{{ __('Check your dates') }}</h2>
                     <input type="hidden" name="resource_id" value="{{ $selectedResource->id }}">
-                    @isset ($listQuery['equipment_cursor'])
-                        <input type="hidden" name="equipment_cursor" value="{{ $listQuery['equipment_cursor'] }}">
-                    @endisset
+                    @foreach ($listQuery as $key => $value)
+                        <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                    @endforeach
                     <div class="equipment-fields">
                         @include('equipment-reservations.interval-fields')
                     </div>
