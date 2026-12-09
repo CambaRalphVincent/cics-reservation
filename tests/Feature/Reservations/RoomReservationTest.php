@@ -78,6 +78,9 @@ class RoomReservationTest extends TestCase
         $response->assertRedirect(route('reservations.show', (string) $group->id));
         $this->get(route('reservations.show', (string) $group->id))->assertOk()->assertSee($fixture['input']['purpose'])
             ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertDontSeeText('Loan status')
+            ->assertSeeTextInOrder(['Schedule', 'Manila time', 'Friday, 20 Nov 2026', '9:00 AM', '10:00 AM'])
+            ->assertSee($group->public_reference)->assertSee(route('reservations.letter', $group->id))
+            ->assertSee(route('reservations.cancel-preview', $group->id))
             ->assertSeeTextInOrder(['Email delivery', 'Request submitted', 'Queued for sending'])->assertDontSeeText('reservation.submitted');
         $this->get(route('reservations.index'))->assertOk()->assertSee($group->public_reference)
             ->assertSeeText('New room request')->assertSeeText('New equipment request');

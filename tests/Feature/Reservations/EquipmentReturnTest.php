@@ -34,8 +34,13 @@ class EquipmentReturnTest extends TestCase
         $show = route('staff.equipment-returns.show', $f['occurrence']);
         $store = route('staff.equipment-returns.store', $f['occurrence']);
         $this->actingAs($f['receiver'])->get(route('dashboard'))->assertOk()->assertSee($queue);
-        $this->get($queue)->assertOk()->assertSee($f['reference'])->assertSee($show);
-        $this->get($show)->assertOk()->assertSee('name="good_qty"', false);
+        $this->get($queue)->assertOk()->assertSee($f['reference'])->assertSee($show)
+            ->assertSeeText('3 of 3')->assertSeeText('Occurrence 1')->assertSeeText('Due back (Manila time)')
+            ->assertSeeText('Fri, 27 Nov 2026')->assertSeeText('11:15 AM');
+        $this->get($show)->assertOk()->assertSee('name="good_qty"', false)
+            ->assertSeeText('Enter between 1 and 3 units in total.')
+            ->assertSeeText('Due back (Manila time)')->assertSeeText('Fri, 27 Nov 2026 · 11:15 AM')
+            ->assertSee('datetime="2026-11-27T11:15:00+08:00"', false);
         $availability = fn () => app(EquipmentReservationService::class)->availability($f['requester'],
             [...$f['window'], 'pickup_time' => '14:00', 'due_time' => '15:00'])['available_qty'];
         $this->assertEquals(2, $availability());
@@ -49,8 +54,9 @@ class EquipmentReturnTest extends TestCase
         $this->assertDatabaseCount('condition_issues', 0);
         $this->assertDatabaseCount('inventory_events', 0);
         $this->assertEquals(4, $availability());
-        $this->get($queue)->assertOk()->assertSee($f['reference']);
+        $this->get($queue)->assertOk()->assertSee($f['reference'])->assertSeeText('1 of 3');
         $this->get($lookup)->assertOk()->assertSee($show);
+        $this->get($show)->assertOk()->assertSeeText('Enter 1 unit in total.');
         $this->assertBorrowerBalance($f, 2, 0, 1);
 
         $this->actingAs($f['receiver']);
@@ -71,7 +77,8 @@ class EquipmentReturnTest extends TestCase
         $this->assertDatabaseHas('reservation_groups', ['id' => $f['group'], 'decision_state' => 'approved']);
         $this->assertSame(2, DB::table('audit_events')->where('subject_id', $f['group'])->where('actor_id', $f['receiver']->id)
             ->where('event_type', 'equipment.returned')->count());
-        $this->get($queue)->assertOk()->assertDontSee($f['reference']);
+        $this->get($queue)->assertOk()->assertDontSee($f['reference'])
+            ->assertSeeText('No outstanding equipment returns for your assigned pools.');
         $this->get($lookup)->assertOk()->assertSeeText('No matching outstanding return.')->assertDontSee($show);
         $this->get($show)->assertOk()->assertSee('The loan is open.')->assertDontSee('name="good_qty"', false);
         $this->assertBorrowerBalance($f, 2, 1, 0);
