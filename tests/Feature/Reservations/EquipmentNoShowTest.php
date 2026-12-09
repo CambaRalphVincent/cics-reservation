@@ -87,7 +87,7 @@ class EquipmentNoShowTest extends TestCase
         $this->actingAs($f['custodian']);
         $this->atPickup($before);
         $this->get($queue)->assertOk()->assertDontSee($f['reference']);
-        $this->get($show)->assertOk()->assertDontSee('name="reason"', false);
+        $this->get($show)->assertOk()->assertSeeText('Refresh pickup status')->assertDontSee('name="reason"', false);
         $this->post($store, Equipment::noShowCommand())->assertStatus(409);
         $this->assertDatabaseCount('equipment_no_shows', 0);
 
@@ -96,7 +96,8 @@ class EquipmentNoShowTest extends TestCase
         $this->get($queue)->assertOk()->assertSee($f['reference'])
             ->assertSeeText('Pickup window (Manila time)')->assertSeeText($localCutoff->format('g:i A'))
             ->assertSee('datetime="'.$localCutoff->toAtomString().'"', false)->assertSeeText('Pickup window closed');
-        $this->get($show)->assertOk()->assertSee('name="reason"', false);
+        $this->get($show)->assertOk()->assertSee('datetime="'.$localCutoff->toAtomString().'"', false)
+            ->assertSee('name="reason"', false)->assertDontSee('name="confirm_release"', false);
         $this->post($store, Equipment::noShowCommand())->assertRedirect($show);
         $this->assertDatabaseCount('equipment_no_shows', 1);
     }

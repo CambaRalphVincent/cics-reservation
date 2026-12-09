@@ -167,11 +167,14 @@ class EquipmentReleaseTest extends TestCase
         $f = Equipment::approvedForRelease($window);
         $this->atPickup($time);
         $before = Bookings::state();
-        $response = $this->actingAs($f['custodian'])->post(route('staff.equipment-releases.store', $f['occurrence']), Equipment::releaseCommand());
+        $review = $this->actingAs($f['custodian'])->get(route('staff.equipment-releases.show', $f['occurrence']))->assertOk();
+        $response = $this->post(route('staff.equipment-releases.store', $f['occurrence']), Equipment::releaseCommand());
         if ($allowed) {
+            $review->assertSeeText('Pickup window open')->assertSee('name="confirm_release"', false);
             $response->assertRedirect();
             $this->assertDatabaseHas('equipment_loans', ['occurrence_id' => $f['occurrence'], 'released_qty' => 3]);
         } else {
+            $review->assertDontSee('name="confirm_release"', false);
             $response->assertStatus(409);
             $this->assertSame($before, Bookings::state());
             $this->assertDatabaseCount('equipment_loans', 0);

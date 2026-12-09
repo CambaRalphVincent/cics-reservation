@@ -344,11 +344,15 @@ class EquipmentReservationTest extends TestCase
             ->assertSeeTextInOrder(['Synthetic camera pool', '3 units', $group->public_reference, 'Pending approval', 'Nov 18, 2026', '9:00 AM'])
             ->assertSee('datetime="2026-11-18T09:00:00+08:00"', false);
         $this->get(route('reservations.show', $group->id))->assertOk()->assertSee($f['equipment_input']['purpose'])
-            ->assertSeeTextInOrder(['Reservation status', 'Pending approval'])->assertSeeTextInOrder(['Loan status', 'Not checked out']);
+            ->assertSeeTextInOrder(['Reservation status', 'Pending approval', '3 units requested', 'Pick up', '10:15 AM', 'Return by', '11:15 AM'])
+            ->assertSee('datetime="2026-11-27T10:15:00+08:00"', false)->assertSee('datetime="2026-11-27T11:15:00+08:00"', false)
+            ->assertSeeTextInOrder(['Loan status', 'Not checked out']);
         $this->get(route('reservations.letter', $group->id))->assertOk()->assertSee('Synthetic camera pool')->assertSee('Synthetic Adviser');
 
         $this->travelTo(CarbonImmutable::parse($group->fixed_expiry, 'UTC'));
         $this->get(route('reservations.index'))->assertOk()->assertSeeText('Expired')->assertDontSeeText('Pending approval');
+        $this->get(route('reservations.show', $group->id))->assertOk()->assertSeeTextInOrder(['Reservation status', 'Expired'])
+            ->assertDontSee(route('reservations.cancel-preview', $group->id))->assertSee(route('reservations.letter', $group->id));
         $this->assertDatabaseHas('reservation_groups', ['id' => $group->id, 'decision_state' => 'pending']);
     }
 

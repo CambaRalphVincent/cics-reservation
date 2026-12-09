@@ -31,7 +31,9 @@ class EquipmentLoanResolutionTest extends TestCase
         $closures = route('staff.equipment-closures.index');
         $this->actingAs($actor)->get(route('dashboard'))->assertOk()->assertSee($repairs)->assertSee($closures);
         $this->get($repairs)->assertOk()->assertSee($f['reference'])->assertSee(route('staff.equipment-repairs.show', $occurrence));
-        $this->get($closures)->assertOk()->assertSee($f['reference']);
+        $this->get($closures)->assertOk()->assertSee($f['reference'])
+            ->assertSeeText('3 of 3')->assertSeeText('Awaiting condition resolution')->assertSeeText('1 unresolved issue')
+            ->assertDontSeeText('Ready for closure review');
 
         $input = $this->repairInput($f);
         $preview = $this->post(route('staff.equipment-repairs.preview', $occurrence), $input)->assertOk();
@@ -45,22 +47,32 @@ class EquipmentLoanResolutionTest extends TestCase
         $this->assertDatabaseCount('condition_events', 1);
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_at' => null]);
         $this->get($repairs)->assertOk()->assertDontSee($f['reference']);
-        $this->get($closures)->assertOk()->assertSee($f['reference'])->assertSee(route('staff.equipment-closures.show', $occurrence));
+        $this->get($closures)->assertOk()->assertSee($f['reference'])->assertSee(route('staff.equipment-closures.show', $occurrence))
+            ->assertSeeText('3 of 3')->assertSeeText('Ready for closure review')->assertDontSeeText('Awaiting condition resolution');
 
         $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
             ->assertSeeTextInOrder(['Returned in good condition', '2', 'Returned damaged', '1', 'Outstanding quantity', '0'])
             ->assertSeeTextInOrder(['Loan status', 'Open'])
             ->assertSeeText('Damage resolved')->assertSee($input['reason'])->assertDontSee($input['evidence_ref'])
             ->assertDontSeeText('Loan closed');
-        $this->actingAs($actor);
+        $detail = route('staff.equipment-closures.show', $occurrence);
+        $this->actingAs($actor)->get($detail)->assertOk()
+            ->assertSeeTextInOrder(['Units received', '3', 'of 3 released', 'Outstanding quantity', '0', 'Unresolved condition issues', '0'])
+            ->assertSeeText('Ready for closure review')->assertSeeText('Preview loan closure')->assertDontSeeText('Close equipment loan');
         $preview = $this->post(route('staff.equipment-closures.preview', $occurrence))->assertOk();
-        $preview->assertSee('name="confirm_closure"', false);
+        $preview->assertSeeText('Confirm loan closure')->assertSeeText('Back to review')->assertSee($detail)
+            ->assertSeeText('Confirming closes this loan and queues a closure email for the borrower.')
+            ->assertSee('name="confirm_closure"', false);
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_at' => null]);
         $confirm = ['idempotency_key' => $preview->viewData('idempotencyKey'), 'confirm_closure' => '1'];
         $close = route('staff.equipment-closures.store', $occurrence);
         $this->post($close, $confirm)->assertRedirect();
         $this->post($close, $confirm)->assertRedirect();
-        $this->get($closures)->assertOk()->assertDontSee($f['reference']);
+        $this->get($detail)->assertOk()->assertSeeText('Closed loan')->assertSeeText('Closed at (Manila)')
+            ->assertSeeText(CarbonImmutable::now('Asia/Manila')->format('d M Y H:i:s'))
+            ->assertDontSeeText('Preview loan closure')->assertDontSee('name="confirm_closure"', false);
+        $this->get($closures)->assertOk()->assertDontSee($f['reference'])
+            ->assertSeeText('No fully received loans await closure in your assigned pools.');
         $this->assertDatabaseHas('equipment_loans', ['id' => $f['loan'], 'closed_by' => $actor->id]);
         $this->actingAs($f['requester'])->get(route('reservations.show', $f['group']))->assertOk()
             ->assertSeeTextInOrder(['Reservation status', 'Approved'])->assertSeeTextInOrder(['Loan status', 'Closed'])
